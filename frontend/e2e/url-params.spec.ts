@@ -18,18 +18,11 @@ test.describe('T3: URL Parameters', () => {
     await page.goto('/matches.html?competition=J1&season=2024');
     await waitForRender(page);
 
-    // Get available seasons and switch
-    const seasons = await page.locator('#season_key option').evaluateAll(
-      (opts) => opts.map((o) => (o as HTMLOptionElement).value),
-    );
-    const altSeason = seasons.find((s) => s !== '2024');
-    if (!altSeason) return;
-
-    await page.selectOption('#season_key', altSeason);
+    await page.selectOption('#season_key', '2025');
     await waitForRender(page);
 
     const url = new URL(page.url());
-    expect(url.searchParams.get('season')).toBe(altSeason);
+    expect(url.searchParams.get('season')).toBe('2025');
   });
 
   test('invalid params fall back to defaults without error', async ({ page }) => {

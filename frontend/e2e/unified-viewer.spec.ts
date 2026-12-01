@@ -124,7 +124,7 @@ test.describe('Unified league and bracket viewer', () => {
     await waitForBracketRender(page);
     await expect(page.locator('#display_timezone_label')).toBeHidden();
 
-    await page.selectOption('#competition_key', 'WC_GS');
+    await page.selectOption('#competition_key', 'WC');
     await waitForRender(page);
     await expect(page.locator('#display_timezone_label')).toBeVisible();
   });

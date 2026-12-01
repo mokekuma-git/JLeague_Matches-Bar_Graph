@@ -13,16 +13,7 @@ test.describe('T2: Dropdown Interaction', () => {
       (opts) => opts.map((o) => (o as HTMLOptionElement).value),
     );
 
-    // Switch to a different group that has different competitions
-    const competitionOptions = await page.locator('#competition_key option[data-view-type="league"]').evaluateAll(
-      (opts) => opts.map((o) => (o as HTMLOptionElement).value),
-    );
-
-    // Find a competition from a different group (not J1/J2/J3)
-    const altCompetition = competitionOptions.find((v) => !v.startsWith('J'));
-    if (!altCompetition) return; // Only J-league available, skip
-
-    await page.selectOption('#competition_key', altCompetition);
+    await page.selectOption('#competition_key', 'Olympic');
     await waitForRender(page);
 
     const seasonsAfter = await page.locator('#season_key option').evaluateAll(
@@ -30,6 +21,7 @@ test.describe('T2: Dropdown Interaction', () => {
     );
 
     expect(seasonsAfter).not.toEqual(seasonsBefore);
+    await expect(page.locator('#stage_key')).toBeHidden();
     await assertInvariants(page);
   });
 

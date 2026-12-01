@@ -127,6 +127,8 @@ export interface CompetitionEntry extends SeasonEntryOptions {
   team_count?: number;
   promotion_count?: number;
   relegation_count?: number;
+  // Configuration entries used by data processing without a standalone viewer CSV.
+  viewer_hidden_seasons?: string[];
   seasons: Record<string, RawSeasonEntry>;
 }
 
