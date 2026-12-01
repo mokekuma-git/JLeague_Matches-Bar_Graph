@@ -306,35 +306,6 @@ function resolveSeasonBracketOrder(
   return resolveMainBlockOrder(entry.bracket_blocks) ?? inferredOrder;
 }
 
-function hasBracketMetadata(entry: RawSeasonEntry): boolean {
-  return entry.bracket_blocks != null
-    || entry.bracket_round_start != null;
-}
-
-// ---- Dropdown population ---------------------------------------------------
-
-export function populateBracketSeasonPulldown(
-  seasonMap: SeasonMap,
-  competition: string,
-  select: HTMLSelectElement,
-): void {
-  select.replaceChildren();
-  const found = findCompetition(seasonMap, competition);
-  if (!found) return;
-  const seasons = Object.keys(found.competition.seasons)
-    .filter(s => {
-      const e = found.competition.seasons[s];
-      return hasBracketMetadata(e);
-    })
-    .sort().reverse();
-  for (const s of seasons) {
-    const opt = document.createElement('option');
-    opt.value = s;
-    opt.textContent = s;
-    select.appendChild(opt);
-  }
-}
-
 // ---- Round start helpers ---------------------------------------------------
 
 /** Collect round labels at each tree depth via BFS (root → leaf). */

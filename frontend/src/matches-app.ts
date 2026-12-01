@@ -1,24 +1,16 @@
 // Unified league / bracket viewer orchestrator.
 
-import {
-  findCompetition,
-  loadSeasonMap,
-  resolveCompetitionViewType,
-} from './config/season-map';
+import { loadSeasonMap } from './config/season-map';
 import {
   BRACKET_NAMESPACED_IDS,
   initBracketView,
-  populateBracketSeasonPulldown,
 } from './bracket-view';
 import {
   initLeagueView,
   LEAGUE_NAMESPACED_IDS,
 } from './league-view';
 import { clearPrefs, loadPrefs, savePrefs } from './storage/local-storage';
-import type {
-  SeasonMap,
-  ViewType,
-} from './types/season';
+import type { SeasonMap } from './types/season';
 import {
   createSharedDateState,
   normalizeTargetDate,
@@ -28,80 +20,10 @@ import {
 } from './view-bootstrap';
 import type { SharedDateState } from './view-bootstrap';
 import { t } from './i18n';
-import {
-  resolveInitialCompetition,
-  resolveInitialSeason,
-} from './matches-orchestration';
+import { buildCompetitionGroups, resolveInitialSelection, type ViewerSelection } from './matches-orchestration';
 
-interface CompetitionOption {
-  competitionKey: string;
-  viewType: ViewType;
-}
-
-function getCompetitionOptions(seasonMap: SeasonMap): CompetitionOption[] {
-  const options: CompetitionOption[] = [];
-  for (const family of Object.values(seasonMap)) {
-    for (const [competitionKey, competition] of Object.entries(family.competitions)) {
-      try {
-        options.push({
-          competitionKey,
-          viewType: resolveCompetitionViewType(family, competition),
-        });
-      } catch (error) {
-        console.warn(`Skipping competition "${competitionKey}":`, error);
-      }
-    }
-  }
-  return options;
-}
-
-function populateCompetitionPulldown(
-  seasonMap: SeasonMap,
-  select: HTMLSelectElement,
-): void {
-  select.replaceChildren();
-  const validKeys = new Set(getCompetitionOptions(seasonMap).map(option => option.competitionKey));
-  const multiFamily = Object.keys(seasonMap).length > 1;
-
-  for (const [familyKey, family] of Object.entries(seasonMap)) {
-    const competitions = Object.entries(family.competitions)
-      .filter(([competitionKey]) => validKeys.has(competitionKey));
-    if (competitions.length === 0) continue;
-
-    if (multiFamily) {
-      const separator = document.createElement('option');
-      separator.disabled = true;
-      separator.textContent = `── ${family.display_name ?? familyKey} `;
-      select.appendChild(separator);
-    }
-    for (const [competitionKey, competition] of competitions) {
-      const option = document.createElement('option');
-      option.value = competitionKey;
-      option.textContent = competition.league_display ?? competitionKey;
-      option.dataset.viewType = resolveCompetitionViewType(family, competition);
-      select.appendChild(option);
-    }
-  }
-}
-
-function populateLeagueSeasonPulldown(
-  seasonMap: SeasonMap,
-  competition: string,
-  select: HTMLSelectElement,
-): void {
-  select.replaceChildren();
-  const found = findCompetition(seasonMap, competition);
-  if (!found) return;
-  for (const season of Object.keys(found.competition.seasons).sort().reverse()) {
-    const option = document.createElement('option');
-    option.value = season;
-    option.textContent = season;
-    select.appendChild(option);
-  }
-}
-
-function selectedViewType(select: HTMLSelectElement): ViewType | undefined {
-  return select.selectedOptions[0]?.dataset.viewType as ViewType | undefined;
+function setOptions(select: HTMLSelectElement, options: readonly { key: string; label: string }[]): void {
+  select.replaceChildren(...options.map(({ key, label }) => new Option(label, key)));
 }
 
 /**
@@ -130,7 +52,10 @@ async function main(): Promise<void> {
   const viewRoot = document.getElementById('view_root');
   const competitionSelect = document.getElementById('competition_key') as HTMLSelectElement | null;
   const seasonSelect = document.getElementById('season_key') as HTMLSelectElement | null;
-  if (!viewRoot || !competitionSelect || !seasonSelect) {
+  const stageSelect = document.getElementById('stage_key') as HTMLSelectElement | null;
+  const stageLabel = document.getElementById('stage_label');
+  const stageLabelText = document.getElementById('stage_label_text');
+  if (!viewRoot || !competitionSelect || !seasonSelect || !stageSelect || !stageLabel || !stageLabelText) {
     throw new Error('Unified viewer shell is incomplete');
   }
 
@@ -146,84 +71,73 @@ async function main(): Promise<void> {
   const bracketView = initBracketView(BRACKET_NAMESPACED_IDS, context);
   const handles = { league: leagueView, bracket: bracketView };
 
-  populateCompetitionPulldown(seasonMap, competitionSelect);
-  const url = readUrlParams();
-  let competition = resolveInitialCompetition(seasonMap, url, prefs);
-  if (!Array.from(competitionSelect.options).some(option => option.value === competition)) {
-    competition = competitionSelect.options[0]?.value ?? '';
-  }
-  competitionSelect.value = competition;
-
-  let activeViewType: ViewType | undefined;
-
-  const populateSeasons = (viewType: ViewType): void => {
-    if (viewType === 'bracket') {
-      populateBracketSeasonPulldown(seasonMap, competitionSelect.value, seasonSelect);
+  const groups = buildCompetitionGroups(seasonMap);
+  const competitions = new Map(groups.flatMap(group =>
+    group.competitions.map(competition => [competition.key, competition] as const)));
+  for (const group of groups) {
+    const options = group.competitions.map(({ key, label }) => new Option(label, key));
+    if (groups.length === 1 || (options.length === 1 && options[0].text === group.label)) {
+      competitionSelect.append(...options);
     } else {
-      populateLeagueSeasonPulldown(seasonMap, competitionSelect.value, seasonSelect);
+      const optionGroup = document.createElement('optgroup');
+      optionGroup.label = group.label;
+      optionGroup.append(...options);
+      competitionSelect.append(optionGroup);
     }
-  };
+  }
 
-  const activate = (viewType: ViewType): void => {
-    const selection = {
-      competition: competitionSelect.value,
-      season: seasonSelect.value,
-    };
-    if (activeViewType && activeViewType !== viewType) {
-      handles[activeViewType].deactivate();
+  let active: ViewerSelection | undefined;
+  const activate = (next: ViewerSelection): void => {
+    const { competition, edition, stage } = next;
+    if (active?.competition !== competition) {
+      competitionSelect.value = competition.key;
+      setOptions(seasonSelect, competition.editions);
     }
-    if (activeViewType !== viewType) {
-      viewRoot.dataset.active = viewType;
+    if (active?.edition !== edition) {
+      seasonSelect.value = edition.key;
+      stageLabel.hidden = edition.stages.length < 2;
+      stageLabelText.textContent = t(edition.stageLabel);
+      setOptions(stageSelect, edition.stages);
     }
-    activeViewType = viewType;
+    stageSelect.value = stage.key;
 
-    // #11: a competition with no displayable season would otherwise persist an
-    // empty season and leave the previous view's status on screen.
-    if (!selection.season) {
-      const status = document.getElementById(`${viewType}_status_msg`);
-      if (status) {
-        status.textContent = t('status.noDisplayableSeason', {
-          competition: selection.competition,
-        });
-      }
-      return;
+    const previousView = active?.stage.viewType;
+    if (previousView && previousView !== stage.viewType) {
+      handles[previousView].deactivate();
     }
+    viewRoot.dataset.active = stage.viewType;
+    active = next;
 
+    const selection = { competition: stage.competition, season: stage.season };
     writeUrlParams(selection.competition, selection.season);
     savePrefs(selection);
-    handles[viewType].activate(seasonMap, selection);
+    handles[stage.viewType].activate(seasonMap, selection);
   };
 
-  const initialViewType = selectedViewType(competitionSelect);
-  if (!initialViewType) throw new Error('No valid competition is configured');
-  populateSeasons(initialViewType);
-  seasonSelect.value = resolveInitialSeason(
-    seasonMap,
-    competition,
-    url,
-    prefs,
-    Array.from(seasonSelect.options).map(option => option.value),
-  );
+  const initial = resolveInitialSelection(groups, readUrlParams(), prefs);
+  if (!initial) {
+    viewRoot.dataset.active = 'league';
+    if (status) status.textContent = t('status.noDisplayableSeason');
+    return;
+  }
 
   competitionSelect.addEventListener('change', () => {
-    const viewType = selectedViewType(competitionSelect);
-    if (!viewType) return;
-    populateSeasons(viewType);
-    // Switching competition selects that competition's latest season. The
-    // saved season belongs to whichever competition the user last viewed, so
-    // carrying it across meant J1 could open on J2's year (#304).
-    seasonSelect.value = resolveInitialSeason(
-      seasonMap,
-      competitionSelect.value,
-      {},
-      {},
-      Array.from(seasonSelect.options).map(option => option.value),
-    );
-    activate(viewType);
+    const competition = competitions.get(competitionSelect.value);
+    const edition = competition?.editions[0];
+    if (competition && edition) activate({ competition, edition, stage: edition.stages[0] });
   });
   seasonSelect.addEventListener('change', () => {
-    const viewType = selectedViewType(competitionSelect);
-    if (viewType) activate(viewType);
+    if (!active) return;
+    const { competition, stage } = active;
+    const edition = competition.editions.find(edition => edition.key === seasonSelect.value);
+    if (!edition) return;
+    const nextStage = edition.stages.find(candidate => candidate.key === stage.key) ?? edition.stages[0];
+    activate({ competition, edition, stage: nextStage });
+  });
+  stageSelect.addEventListener('change', () => {
+    if (!active) return;
+    const stage = active.edition.stages.find(stage => stage.key === stageSelect.value);
+    if (stage) activate({ ...active, stage });
   });
 
   const localeSelect = document.getElementById('locale_key') as HTMLSelectElement | null;
@@ -240,7 +154,7 @@ async function main(): Promise<void> {
   });
 
   // Leave pending only after season_map and the initial view have been resolved.
-  activate(initialViewType);
+  activate(initial);
 }
 
 main().catch(console.error);

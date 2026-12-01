@@ -45,6 +45,10 @@
 - Season key
 - Season entry object
 
+画面上の大会と開催回は、フロントエンドの `matches-orchestration.ts` で既存の Competition と Season key を束ねて表示する。複数の表示を収録する開催回ではステージを選べる。CSV の参照、URL、保存設定には選んだステージの既存キーを使う。
+
+Competition の `viewer_hidden_seasons` には、集計用の設定があり、単独の表示用 CSV が存在しない Season key を指定する。たとえばJ1の2ステージ制の年は、年間キーをここに記載し、画面からは同じ開催回のA/Bを選べるようにする。
+
 Season entry object の count / team 系フィールドは、次の規則で解決される。
 
 | フィールド | 意味 | 必須 |
