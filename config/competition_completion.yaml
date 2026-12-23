@@ -1,6 +1,8 @@
 # A reader stops only after this entire fixture set, including the exact final
 # round, has valid finished results and actual kickoff datetimes in the past.
 # Fixture counts are independent of the subset currently published by a source.
+# draws_allowed marks a league, where a level score is a result and not a match
+# still waiting for its shoot-out.
 competitions:
   EmperorsCup:
     csv_path: docs/csv/2026_allmatch_result-EmperorsCup.csv
@@ -10,3 +12,20 @@ competitions:
     csv_path: docs/csv/26-27_allmatch_result-JLeagueCup.csv
     expected_matches: 65
     final_rounds: [決勝]
+  # 12 teams, home and away.
+  PrincePremierE:
+    csv_path: docs/csv/2026_allmatch_result-PrincePremierE.csv
+    expected_matches: 132
+    final_rounds: [第22節]
+    draws_allowed: true
+  PrincePremierW:
+    csv_path: docs/csv/2026_allmatch_result-PrincePremierW.csv
+    expected_matches: 132
+    final_rounds: [第22節]
+    draws_allowed: true
+  # 10 teams, home and away.
+  PrinceKanto:
+    csv_path: docs/csv/2026_allmatch_result-PrinceKanto.csv
+    expected_matches: 90
+    final_rounds: [第18節]
+    draws_allowed: true

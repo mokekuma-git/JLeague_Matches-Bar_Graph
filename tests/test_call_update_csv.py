@@ -222,9 +222,13 @@ class TestJobSummary(unittest.TestCase):
 class TestCompetitionCompletion(unittest.TestCase):
     """The automatic retirement gate controls whole reader groups."""
 
-    def _policies(self, directory: Path, *, cup_pending: bool = False) -> Path:
+    def _policies(self, directory: Path, *, cup_pending: bool = False,
+                  prince_pending: str = '') -> Path:
         policies = {}
-        for name, final, count in [('EmperorsCup', '決勝戦', 2), ('JLeagueCup', '決勝', 3)]:
+        for name, final, count in [('EmperorsCup', '決勝戦', 2), ('JLeagueCup', '決勝', 3),
+                                   ('PrincePremierE', '第22節', 2),
+                                   ('PrincePremierW', '第22節', 2),
+                                   ('PrinceKanto', '第18節', 2)]:
             path = directory / f'{name}.csv'
             rows = [{
                 'match_date': '2026/01/01', 'start_time': '14:00',
@@ -234,7 +238,7 @@ class TestCompetitionCompletion(unittest.TestCase):
                 'match_number': str(i), 'leg': '',
                 'home_pk_score': '', 'away_pk_score': '',
             } for i in range(1, count + 1)]
-            if name == 'JLeagueCup' and cup_pending:
+            if (name == 'JLeagueCup' and cup_pending) or name == prince_pending:
                 rows[-1].update(status='ＶＳ', home_goal='', away_goal='')
             with path.open('w', newline='') as handle:
                 writer = csv.DictWriter(handle, fieldnames=list(rows[0]))
@@ -261,6 +265,20 @@ class TestCompetitionCompletion(unittest.TestCase):
         self.assertIn('EmperorsCup', result.stdout)
         self.assertIn('completed', result.stdout)
 
+    def test_finished_prince_leagues_need_no_reader_at_all(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            result = _run(DAILY_CRON, completion_config=self._policies(Path(tmp)))
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertNotIn('read_jfamatch.py', '\n'.join(_readers(result.stdout)))
+
+    def test_only_the_unfinished_prince_leagues_are_fetched(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            config = self._policies(Path(tmp), prince_pending='PrincePremierW')
+            result = _run(DAILY_CRON, completion_config=config)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        jfa = [r for r in _readers(result.stdout) if 'read_jfamatch.py' in r]
+        self.assertEqual(jfa, ['uv run python src/read_jfamatch.py PrincePremierW'])
+
     def test_only_the_completed_competition_is_skipped(self):
         with tempfile.TemporaryDirectory() as tmp:
             config = self._policies(Path(tmp), cup_pending=True)
@@ -278,6 +296,7 @@ class TestCompetitionCompletion(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stderr)
         readers = '\n'.join(_readers(result.stdout))
         self.assertIn('read_jfamatch.py EmperorsCup', readers)
+        self.assertIn('read_jfamatch.py PrincePremierE PrincePremierW PrinceKanto', readers)
         self.assertIn('--frame 11', readers)
         self.assertIn('--competition JLeagueCup', readers)
 
