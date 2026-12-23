@@ -131,10 +131,11 @@ class TestReaderSelection(unittest.TestCase):
         self.assertIn('make_old_matches_csv.py --competition JLeagueCup -y 2026', joined)
         self.assertIn('read_older2020_matches.py -y 2026 --frame 50', joined)
         self.assertIn('make_old_matches_csv.py --competition JYouthCup -y 2026', joined)
+        self.assertIn('make_old_matches_csv.py --competition U21 -y 2026', joined)
 
     def test_sfms01_cups_are_fetched_before_they_are_built(self):
         readers = _readers(_run(DAILY_CRON).stdout)
-        for frame, competition in (('11', 'JLeagueCup'), ('50', 'JYouthCup')):
+        for frame, competition in (('11', 'JLeagueCup'), ('50', 'JYouthCup'), ('40', 'U21')):
             with self.subTest(competition=competition):
                 fetch = next(i for i, r in enumerate(readers)
                              if 'read_older2020_matches.py' in r and f'--frame {frame}' in r)

@@ -565,6 +565,75 @@ def make_jyouthcup_csv(year: int) -> None:
         _write_csv_if_changed(stage_df[columns_list], csv_name)
 
 
+_FRAME_ID_U21 = 40  # competition_frame_ids for U-21 Ｊリーグ (SFMS01)
+_U21_LEAGUE_ROUND = re.compile(r'(東西リーグラウンド)(EAST|WEST)$')
+
+
+def make_u21_csv(year: int) -> None:
+    """Convert the U-21 Ｊリーグ league rounds into one published CSV.
+
+    EAST and WEST clubs meet in the 交流戦ラウンド as well, and those points count
+    in each club's own table.  Such a match stays a single row: `group` is the home
+    club's side and `away_group` the away club's.  Both rounds number their sections
+    from 1, so `round` tells them apart.
+
+    The play-offs are left out until their view exists; any other 大会 value raises,
+    so that a new stage fails the daily run instead of silently going missing.
+    """
+    filename = intermediate_csv_path(config, year, _FRAME_ID_U21)
+    if not filename.exists():
+        logger.warning("U-21 source not found: %s", filename)
+        return
+    rows = pd.read_csv(filename, index_col=0)
+    names = rows['大会'].map(lambda v: unicodedata.normalize('NFKC', str(v)).split()[-1])
+    is_league = names.map(lambda name: _U21_LEAGUE_ROUND.match(name) is not None)
+    is_interleague = names == '交流戦ラウンド'
+    unknown = names[~(is_league | is_interleague | (names == 'プレーオフラウンド'))]
+    if not unknown.empty:
+        raise ValueError(f'Unexpected U-21 Ｊリーグ 大会 values: {sorted(set(unknown))}')
+
+    # The league round is where the site says which side a club belongs to.
+    sides: dict[str, str] = {}
+    for name, home, away in zip(names[is_league], rows.loc[is_league, 'ホーム'],
+                                rows.loc[is_league, 'アウェイ']):
+        side = _U21_LEAGUE_ROUND.match(name)[2]
+        for team in (home, away):
+            if sides.setdefault(team, side) != side:
+                raise ValueError(f'{team} is listed in both EAST and WEST')
+
+    keep = is_league | is_interleague
+    rows, names = rows[keep].reset_index(drop=True), names[keep].reset_index(drop=True)
+    score = rows['スコア'].fillna('').astype(str)
+    goals = score.str.extract(r'^(\d+)-(\d+)')
+    result = pd.DataFrame({
+        'match_date': rows['試合日'].map(_jyouthcup_match_date),
+        'section_no': rows['節'].map(
+            lambda v: int(re.match(r'第(\d+)節', unicodedata.normalize('NFKC', str(v)))[1])),
+        'start_time': rows['K/O時刻'].fillna('').astype(str),
+        'stadium': rows['スタジアム'].fillna('').astype(str).replace('●未定●', '未定'),
+        'home_team': rows['ホーム'].str.removeprefix('U-21'),
+        'home_goal': goals[0].fillna(''),
+        'away_goal': goals[1].fillna(''),
+        'away_team': rows['アウェイ'].str.removeprefix('U-21'),
+        'group': rows['ホーム'].map(sides),
+        'away_group': rows['アウェイ'].map(sides),
+        'round': names.str.replace(_U21_LEAGUE_ROUND, r'\1', regex=True),
+        'match_number': pd.to_numeric(rows['match_card_id'], errors='coerce').astype('Int64'),
+    })
+    if result[['group', 'away_group']].isna().any(axis=None):
+        raise ValueError('An interleague club does not appear in the league round')
+    result['status'] = [_derive_status(s, d) for s, d in zip(score, result['match_date'])]
+    result['away_group'] = result['away_group'].where(result['away_group'] != result['group'], '')
+    result.insert(2, 'match_index_in_section',
+                  result.groupby([names, 'section_no']).cumcount() + 1)
+    columns = ['match_date', 'section_no', 'match_index_in_section', 'start_time', 'stadium',
+               'home_team', 'home_goal', 'away_goal', 'away_team', 'status',
+               'group', 'away_group', 'round', 'match_number']
+    season = _season_label_from_matches(rows, year)
+    _write_csv_if_changed(result[columns], config.get_format_str(
+        'match_data.league_csv_path', season=season, competition='U21_League'))
+
+
 def _write_csv_if_changed(df: pd.DataFrame, csv_name: str) -> None:
     """Write a published CSV and stamp csv_timestamp.csv, but only when its text changes.
 
@@ -628,7 +697,8 @@ if __name__ == '__main__':
                               'Use JLeagueCup for Levain/Nabisco Cup '
                               '(aliases: leaguecup, levain, nabisco). '
                               'Use JYouthCup for the Ｊユースカップ '
-                              '(aliases: jyouth, youthcup).')
+                              '(aliases: jyouth, youthcup), '
+                              'U21 for the U-21 Ｊリーグ.')
     # Inject competition arg before parse_years() consumes --year/--range/--list
     _comp_args, _remaining = _parser.parse_known_args()
     sys.argv = [sys.argv[0]] + _remaining  # Let parse_years() handle year args
@@ -642,5 +712,8 @@ if __name__ == '__main__':
         elif _comp in _jyouthcup_aliases:
             for year in years:
                 make_jyouthcup_csv(year)
+        elif _comp == 'U21':
+            for year in years:
+                make_u21_csv(year)
         else:
             make_old_matches_csv(_comp, years)
