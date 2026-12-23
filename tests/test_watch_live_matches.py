@@ -2,6 +2,7 @@
 import contextlib
 from datetime import date, datetime, timedelta
 import io
+import os
 from pathlib import Path
 import subprocess
 import sys
@@ -10,6 +11,7 @@ from unittest import mock
 
 import pandas as pd
 import pytz
+import yaml
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / 'scripts'))
 
@@ -519,6 +521,154 @@ class TestWatchHandsOverToUpcomingMatches(unittest.TestCase):
         self.assertEqual(code, 0)
         self.assertEqual(len(polls), 1,
                          'waited past the job budget to reach the next kick-off')
+
+
+class TestHandOn(unittest.TestCase):
+    """A run that leaves a match behind must start its own successor (#373)."""
+
+    def _main(self, now, frames, *extra, poll=None, returncode=0):
+        """Run main() on a clock that only moves by sleeping."""
+        polls, dispatched = [], []
+
+        class _Clock(datetime):
+            @classmethod
+            def now(cls, tz=None):
+                return now
+
+        def _sleep(seconds):
+            nonlocal now
+            now += timedelta(seconds=seconds)
+
+        def _poll():
+            polls.append(now)
+            if poll:
+                poll(now, frames)
+
+        def _run(command, cwd=None):
+            dispatched.append(command)
+            return _completed(returncode, 'HTTP 403')
+
+        out = io.StringIO()
+        with mock.patch.object(wlm, 'datetime', _Clock), \
+                mock.patch.object(wlm, 'load_todays_matches',
+                                  side_effect=lambda d: frames.get(d, pd.DataFrame())), \
+                mock.patch.object(wlm, 'poll_once', side_effect=_poll), \
+                mock.patch.object(wlm, 'run', side_effect=_run), \
+                mock.patch.object(wlm.time, 'sleep', side_effect=_sleep), \
+                mock.patch.object(sys, 'argv', ['watch', '--no-push', *extra]), \
+                contextlib.redirect_stdout(out):
+            code = wlm.main()
+        self.assertEqual(code, 0)
+        return [c[3] for c in dispatched], dispatched, polls, out.getvalue()
+
+    def test_an_evening_kickoff_just_past_the_budget_is_watched_by_the_next_run(self):
+        """10/21: started 13:54, out of budget at 18:53, kick-off at 19:00."""
+        def _poll(now, frames):
+            if now.hour >= 15:
+                frames[TODAY] = _matches(('13:00', '試合終了'), ('19:00', 'ＶＳ'))
+
+        started, _, polls, _ = self._main(
+            _at(13, 54), {TODAY: _matches(('13:00', 'ＶＳ'), ('19:00', 'ＶＳ'))},
+            '--hand-on', poll=_poll)
+
+        self.assertTrue(polls)
+        self.assertEqual(started, [wlm.WATCH_WORKFLOW])
+
+    def test_a_match_cut_off_by_the_budget_is_watched_by_the_next_run(self):
+        def _poll(now, frames):
+            frames[TODAY] = _matches(('18:30', f'{now:%H:%M}(速報中)'))
+
+        started, _, _, _ = self._main(
+            _at(18), {TODAY: _matches(('18:30', 'ＶＳ'))}, '--hand-on',
+            '--budget-minutes', '60', poll=_poll)
+
+        self.assertEqual(started, [wlm.WATCH_WORKFLOW])
+
+    def test_a_kickoff_beyond_the_budget_goes_through_the_relay(self):
+        """12/04: started 10:08 for an 18:30 kick-off and simply quit."""
+        now = _at(10, 8)
+        started, commands, polls, _ = self._main(
+            now, {TODAY: _matches(('18:30', 'ＶＳ'))}, '--hand-on')
+
+        self.assertEqual(polls, [])
+        self.assertEqual(started, [wlm.RELAY_WORKFLOW])
+        self.assertIn(f'requested_at={int(now.timestamp())}', commands[0])
+
+    def test_tomorrows_matches_keep_the_chain_going(self):
+        """12/13: no run started between midnight and the final whistle."""
+        started, _, _, _ = self._main(
+            _at(23, 51), {TODAY: _matches(('16:00', '試合終了')),
+                          TODAY + timedelta(days=1): _matches(('13:00', 'ＶＳ'))},
+            '--hand-on')
+
+        self.assertEqual(started, [wlm.RELAY_WORKFLOW])
+
+    def test_tomorrow_never_starts_the_watcher_directly(self):
+        """That run would find nothing to watch and start the next at once."""
+        started, _, _, _ = self._main(
+            _at(23, 51), {TODAY + timedelta(days=1): _matches(('00:30', 'ＶＳ'))},
+            '--hand-on')
+
+        self.assertEqual(started, [wlm.RELAY_WORKFLOW])
+
+    def test_the_chain_ends_when_nothing_is_coming_up(self):
+        for frames in ({}, {TODAY: _matches(('16:00', '試合終了'))},
+                       {TODAY + timedelta(days=1): _matches(('', 'ＶＳ'), ('未定', 'ＶＳ'))}):
+            with self.subTest(frames=frames):
+                self.assertEqual(self._main(_at(20), frames, '--hand-on')[0], [])
+
+    def test_a_stalled_result_does_not_restart_the_watch(self):
+        """Giving up on a silent source must not be undone by a successor."""
+        started, _, polls, out = self._main(
+            _at(15), {TODAY: _matches(('14:00', 'ＶＳ'))}, '--hand-on',
+            '--max-stale-polls', '2')
+
+        self.assertEqual(len(polls), 2)
+        self.assertIn('stalled', out)
+        self.assertEqual(started, [])
+
+    def test_local_and_dry_runs_start_nothing(self):
+        frames = {TODAY: _matches(('18:30', 'ＶＳ'))}
+        self.assertEqual(self._main(_at(10), frames)[0], [])
+        self.assertEqual(self._main(_at(10), frames, '--hand-on', '--dry-run')[0], [])
+
+    def test_a_failed_dispatch_is_shown_but_does_not_fail_the_job(self):
+        _, _, _, out = self._main(
+            _at(10), {TODAY: _matches(('18:30', 'ＶＳ'))}, '--hand-on', returncode=1)
+
+        self.assertIn('::warning::Could not hand the live watch on', out)
+
+
+class TestRelayWorkflow(unittest.TestCase):
+    """The hold is a repository setting, so losing it must stop the chain."""
+
+    WORKFLOWS = Path(__file__).resolve().parent.parent / '.github' / 'workflows'
+
+    def setUp(self):
+        text = (self.WORKFLOWS / wlm.RELAY_WORKFLOW).read_text(encoding='utf-8')
+        self.job = yaml.safe_load(text)['jobs']['relay']
+
+    def _check(self, held_minutes):
+        step = self.job['steps'][0]
+        requested_at = int(datetime.now().timestamp()) - held_minutes * 60
+        env = {**os.environ, **step['env'], 'REQUESTED_AT': str(requested_at)}
+        return subprocess.run(['bash', '-e', '-c', step['run']], env=env,
+                              capture_output=True, text=True, check=False)
+
+    def test_a_job_that_was_not_held_fails_before_starting_the_watcher(self):
+        result = self._check(0)
+        self.assertEqual(result.returncode, 1)
+        self.assertIn('::error::', result.stdout)
+        self.assertIn(wlm.WATCH_WORKFLOW, self.job['steps'][1]['run'])
+
+    def test_a_held_job_goes_on(self):
+        self.assertEqual(self._check(240).returncode, 0)
+
+    def test_the_watcher_workflow_hands_on(self):
+        text = (self.WORKFLOWS / wlm.WATCH_WORKFLOW).read_text(encoding='utf-8')
+        job = yaml.safe_load(text)['jobs']['watch']
+        self.assertIn('--hand-on', job['steps'][-1]['run'])
+        self.assertEqual(job['permissions']['actions'], 'write')
 
 
 class TestWindowBounds(unittest.TestCase):

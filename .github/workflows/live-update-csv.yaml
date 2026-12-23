@@ -8,11 +8,13 @@ name: Live update matches csv
 
 on:
   # Wake-up calls, not appointments.  GitHub starts scheduled runs hours after
-  # their slot (#315), so no slot can be trusted to land before a given
-  # kick-off, and none has to: which day to watch and when to poll both come
-  # from the CSVs.  Slots every two hours from early morning keep some run in
-  # reach of the first kick-off even at a five-hour delay.  The odd minute
-  # stays clear of the top-of-hour rush that makes the delay worse.
+  # their slot (#315) and drops most of them: nine slots a day give about three
+  # runs, once with 19 hours in between (#373).  So no slot is trusted to land
+  # before a kick-off.  Which day to watch and when to poll come from the CSVs,
+  # and a run that leaves a match behind starts its own successor (--hand-on),
+  # directly or through live-watch-relay.yaml.  The slots only have to get that
+  # chain going once.  The odd minute stays clear of the top-of-hour rush that
+  # makes the delay worse.
   schedule:
     - cron: '17 20,22 * * *'   # JST 05:17 / 07:17
     - cron: '17 0-12/2 * * *'  # JST 09:17 - 21:17, every two hours
@@ -68,4 +70,5 @@ jobs:
         run: |
           uv run python scripts/watch_live_matches.py \
             --interval "${{ github.event.inputs.interval || '5' }}" \
-            --budget-minutes 300
+            --budget-minutes 300 \
+            --hand-on
