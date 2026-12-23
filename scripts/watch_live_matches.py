@@ -50,6 +50,11 @@ SETTLED = ('試合終了', '試合中止', '試合不実施')
 # Marker the reader puts on a match in progress (see read_jleague_matches).
 LIVE_MARKER = '速報中'
 
+# How a run hands the watch on (#373).  WATCH_WORKFLOW is this job again;
+# RELAY_WORKFLOW holds for a few hours without a runner, then starts it.
+WATCH_WORKFLOW = 'live-update-csv.yaml'
+RELAY_WORKFLOW = 'live-watch-relay.yaml'
+
 
 def load_todays_matches(today: datetime.date, csv_dir: Path = None) -> pd.DataFrame:
     """Collect every J-League match scheduled for `today`.
@@ -267,6 +272,37 @@ def next_unstarted_kickoff(matches: pd.DataFrame, day: datetime.date,
     return min(kickoffs) if kickoffs else None
 
 
+def choose_successor(now: datetime, budget: timedelta, cut_short: bool) -> str | None:
+    """Pick the workflow that should carry the watch on after this run.
+
+    Cron wake-ups arrive hours late and at times not at all, so leaving the next
+    match to "a later run" left whole afternoons unwatched (#373).
+
+    Only two cases start the watcher straight away: a match this run was cut off
+    from, and one today that the next run can wait for within its own budget.
+    Both keep that run busy, so runs cannot start each other in a tight loop.
+    Everything further off, tomorrow included, goes through the relay's hold.
+
+    Args:
+        now (datetime): Current time, in the league's timezone.
+        budget (timedelta): How long one run may last.
+        cut_short (bool): True if the budget ended this run with a match under way.
+
+    Returns:
+        str | None: Workflow file name, or None when nothing is coming up.
+    """
+    if cut_short:
+        return WATCH_WORKFLOW
+    today = now.date()
+    kickoff = next_unstarted_kickoff(load_todays_matches(today), today, now)
+    if kickoff is not None:
+        return WATCH_WORKFLOW if kickoff - LEAD_IN <= now + budget else RELAY_WORKFLOW
+    tomorrow = today + timedelta(days=1)
+    if next_unstarted_kickoff(load_todays_matches(tomorrow), tomorrow, now) is not None:
+        return RELAY_WORKFLOW
+    return None
+
+
 def run(command: list[str], cwd: Path = None) -> subprocess.CompletedProcess:
     """Run a command, capturing its output.
 
@@ -337,6 +373,31 @@ def trigger_pages_deploy() -> bool:
     return True
 
 
+def start_successor(workflow: str, now: datetime) -> bool:
+    """Dispatch the workflow that carries the watch on.
+
+    A failure is reported on the run page but does not fail the job: the cron
+    wake-ups are still there to pick the watch up.
+
+    Args:
+        workflow (str): WATCH_WORKFLOW or RELAY_WORKFLOW.
+        now (datetime): Current time; the relay checks its hold against it.
+
+    Returns:
+        bool: True if the workflow was dispatched.
+    """
+    command = ['gh', 'workflow', 'run', workflow]
+    if workflow == RELAY_WORKFLOW:
+        command += ['-f', f'requested_at={int(now.timestamp())}']
+    dispatched = run(command, cwd=_REPO_ROOT)
+    if dispatched.returncode != 0:
+        print(f"::warning::Could not hand the live watch on to {workflow}: "
+              f"{dispatched.stderr.strip()[:200]}")
+        return False
+    logger.info("Handed the watch on to %s", workflow)
+    return True
+
+
 def reader_warnings(stderr: str) -> list[str]:
     """Pick the reader's warnings out of its log.
 
@@ -365,11 +426,11 @@ def poll_once() -> None:
         logger.warning("Reader: %s", line.strip())
 
 
-def main() -> int:
-    """Entry point.
+def parse_args() -> argparse.Namespace:
+    """Parse the command line.
 
     Returns:
-        int: Process exit code.
+        argparse.Namespace: Parsed arguments.
     """
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--interval', type=int, default=5,
@@ -385,12 +446,21 @@ def main() -> int:
     parser.add_argument('--max-stale-polls', type=int, default=12,
                         help='give up after this many unchanged polls while a '
                              'match is under way (default: 12)')
-    args = parser.parse_args()
+    parser.add_argument('--hand-on', action='store_true',
+                        help='start the next watcher run when a match is left '
+                             'for it (meant for the workflow, not local runs)')
+    return parser.parse_args()
 
-    logging.basicConfig(level=logging.INFO,
-                        format='%(asctime)s [%(levelname)s] %(message)s',
-                        datefmt='%H:%M:%S')
 
+def watch(args: argparse.Namespace) -> bool:
+    """Watch the day's matches until they are over or the budget runs out.
+
+    Args:
+        args (argparse.Namespace): Parsed command line.
+
+    Returns:
+        bool: True if the budget cut the watch off with a match under way.
+    """
     tzinfo = config.timezone
     now = datetime.now(tzinfo)
     deadline = now + timedelta(minutes=args.budget_minutes)
@@ -402,7 +472,7 @@ def main() -> int:
     window = match_window(matches, watch_date, now, tzinfo=now.tzinfo)
     if window is None:
         logger.info("No match with a known kick-off today; nothing to watch")
-        return 0
+        return False
 
     start, end = window
     logger.info("Today's window: %s - %s (%d matches)",
@@ -410,20 +480,20 @@ def main() -> int:
 
     if all_settled(matches):
         logger.info("Every match today is already settled; nothing to watch")
-        return 0
+        return False
     if now >= end and not has_started_unfinished(matches, watch_date, now,
                                                  tzinfo=now.tzinfo):
         logger.info("Today's matches are already over; nothing to watch")
-        return 0
+        return False
     if start > deadline:
-        logger.info("Window starts after this job's budget (%s); a later run takes it",
+        logger.info("Window starts after this job's budget (%s); the next run takes it",
                     deadline.strftime('%H:%M'))
-        return 0
+        return False
 
     if args.dry_run:
         logger.info("Dry run: would poll every %d min until %s at the latest",
                     args.interval, deadline.strftime('%H:%M'))
-        return 0
+        return False
 
     if now < start:
         wait = (start - now).total_seconds()
@@ -448,7 +518,7 @@ def main() -> int:
                 if window is not None and not all_settled(previous):
                     if window[0] >= deadline:
                         logger.info("Next day's window is beyond this job's budget")
-                        return 0
+                        return False
                     if now < window[0]:
                         time.sleep((window[0] - now).total_seconds())
         poll_once()
@@ -495,12 +565,32 @@ def main() -> int:
                 stale_polls = 0
                 time.sleep((kickoff - now).total_seconds())
                 continue
-            return 0
+            return False
 
         if now + timedelta(minutes=args.interval) >= deadline:
             logger.info("Reached the end of this job's budget")
-            return 0
+            return has_started_unfinished(today, watch_date, now, tzinfo=now.tzinfo)
         time.sleep(args.interval * 60)
+
+
+def main() -> int:
+    """Entry point.
+
+    Returns:
+        int: Process exit code.
+    """
+    args = parse_args()
+    logging.basicConfig(level=logging.INFO,
+                        format='%(asctime)s [%(levelname)s] %(message)s',
+                        datefmt='%H:%M:%S')
+
+    cut_short = watch(args)
+    if args.hand_on and not args.dry_run:
+        now = datetime.now(config.timezone)
+        workflow = choose_successor(now, timedelta(minutes=args.budget_minutes), cut_short)
+        if workflow:
+            start_successor(workflow, now)
+    return 0
 
 
 if __name__ == '__main__':

@@ -1,0 +1,59 @@
+# Carries the live watch across the hours before a kick-off.
+#
+# The watcher starts this when the next match is further off than one run can
+# wait for.  The job is held by the wait timer of the "live-watch-relay"
+# environment (240 minutes), which takes up no runner, and then starts the
+# watcher again.  That run watches, waits, or comes back here (#373).
+#
+# The timer is a repository setting, not part of this file.  It has to stay
+# shorter than the watcher's 300-minute budget, or a kick-off could fall inside
+# the hold.  To restore it:
+#   gh api -X PUT repos/{owner}/{repo}/environments/live-watch-relay -F wait_timer=240
+name: Live watch relay
+
+on:
+  workflow_dispatch:
+    inputs:
+      requested_at:
+        description: 'Epoch seconds when the watcher asked for the hand-over'
+        required: true
+
+# One hold at a time.  A newer request waits behind it and replaces an older
+# waiting one, so repeated wake-ups cannot pile holds up.
+concurrency:
+  group: live-watch-relay
+  cancel-in-progress: false
+
+jobs:
+  relay:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+
+    # Only the timer is wanted here; nothing is deployed.
+    environment:
+      name: live-watch-relay
+      deployment: false
+
+    permissions:
+      actions: write
+
+    steps:
+      # GitHub creates a missing environment on the fly, without any timer.  The
+      # watcher and this job would then start each other every minute, so stop
+      # the chain and show red instead; the cron slots still wake the watcher.
+      - name: Check that the wait timer held this job
+        env:
+          REQUESTED_AT: ${{ inputs.requested_at }}
+          MIN_HOLD_MINUTES: '60'
+        run: |
+          HELD=$(( ($(date +%s) - REQUESTED_AT) / 60 ))
+          echo "Held for $HELD minutes"
+          if [ "$HELD" -lt "$MIN_HOLD_MINUTES" ]; then
+            echo "::error::Held for only $HELD minutes; check the wait timer of the live-watch-relay environment"
+            exit 1
+          fi
+
+      - name: Start the live watcher
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh workflow run live-update-csv.yaml --repo "$GITHUB_REPOSITORY"
