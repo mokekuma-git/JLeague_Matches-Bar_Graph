@@ -904,6 +904,22 @@ jleague:
             bracket_order: [宮崎, 甲府, 新潟, 札幌, 鳥栖, 湘南, 大宮, 高知, 藤枝, 愛媛, 金沢, 群馬, 大分, 山形, 磐田, FC大阪, 八戸, 今治, 栃木SC, 北九州]
             round_filter: [3-4位決定戦, 7-8位決定戦, 11-12位決定戦, 15-16位決定戦, 19-20位決定戦, 23-24位決定戦, 27-28位決定戦, 31-32位決定戦, 35-36位決定戦, 39-40位決定戦]
           note: 各グループ同順位4クラブによる1試合制ノックアウト (準決勝→決勝)。準決勝敗者は3位決定戦へ。
+    U21_League:
+      league_display: U-21 Jリーグ
+      promotion_label: 準決勝進出
+      tiebreak_order: [goal_diff, goal_get, head_to_head]
+      shown_groups: [EAST, WEST]
+      group_team_count: {EAST: 6, WEST: 5}
+      seasons:
+        26-27:
+          team_count: 6
+          promotion_count: 2
+          relegation_count: 0
+          teams: []
+          note: [東西それぞれのホーム&アウェイ (東西リーグラウンド) と、相手グループの全クラブと1試合ずつ戦う交流戦ラウンドの勝点を合計して、EAST・WEST それぞれの順位を決める。, 各グループ1・2位はプレーオフラウンドの準決勝へ進出し、3〜5位は相手グループの同順位と順位決定戦を行う。プレーオフラウンドは未掲載。]
+          data_source:
+            label: 'Jリーグ公式: U-21 Jリーグ'
+            url: https://www.jleague.jp/special/u-21/
     EmperorsCup:
       league_display: 天皇杯
       view_type: [bracket]

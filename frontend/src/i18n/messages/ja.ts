@@ -24,6 +24,7 @@ export const ja = {
 
   'competition.worldCup': 'FIFAワールドカップ',
   'competition.olympics': 'オリンピック',
+  'competition.u21League': 'U-21 Jリーグ',
   'competition.youthCup': 'Jユースカップ',
   'competition.weCup': 'クラシエカップ',
   'competition.acl': 'AFCチャンピオンズリーグ',

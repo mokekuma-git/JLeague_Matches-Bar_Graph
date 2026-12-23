@@ -17,6 +17,7 @@ from make_old_matches_csv import (
     make_each_csv,
     make_jleaguecup_csv,
     make_jyouthcup_csv,
+    make_u21_csv,
 )
 
 
@@ -546,3 +547,48 @@ def test_make_jyouthcup_csv_missing_input_is_noop(
         redirected_jleaguecup_paths: Path) -> None:
     make_jyouthcup_csv(2026)
     assert not list(redirected_jleaguecup_paths.glob('*JYouthCup*'))
+
+
+def _u21_rows(*rows) -> pd.DataFrame:
+    """(大会, 節, ホーム, スコア, アウェイ) rows as the data site lists them."""
+    return pd.DataFrame([{
+        'シーズン': '2026/27', '大会': f'U-21 Ｊリーグ {name}', '節': section,
+        '試合日': f'26/11/{i + 1:02d}(日)', 'K/O時刻': '14:00', 'ホーム': f'U-21{home}',
+        'スコア': score, 'アウェイ': f'U-21{away}', 'スタジアム': '●未定●',
+        'match_card_id': 35000 + i if score != 'vs' else None,
+    } for i, (name, section, home, score, away) in enumerate(rows)])
+
+
+def test_u21_interleague_match_is_one_row_with_both_sides(redirected_jleaguecup_paths) -> None:
+    _u21_rows(('東西リーグラウンドEAST', '第１節第１日', '東京Ｖ', '0-3', 'FC東京'),
+              ('東西リーグラウンドWEST', '第１節第２日', '神戸', '4-0', '長崎'),
+              ('交流戦ラウンド', '第１節第１日', '神戸', '1-0', '東京Ｖ'),
+              ('東西リーグラウンドEAST', '第１０節第１日', 'FC東京', 'vs', '東京Ｖ'),
+              ('プレーオフラウンド', '第１節第１日', '東京Ｖ', 'vs', '未定'),
+              ).to_csv(redirected_jleaguecup_paths / '26_27_frame40.csv')
+
+    make_u21_csv(2026)
+
+    result = pd.read_csv(redirected_jleaguecup_paths / '26-27_allmatch_result-U21_League.csv',
+                         index_col=0, dtype=str, keep_default_na=False)
+    assert list(result['home_team']) == ['東京Ｖ', '神戸', '神戸', 'FC東京']
+    assert list(result['group']) == ['EAST', 'WEST', 'WEST', 'EAST']
+    assert list(result['away_group']) == ['', '', 'EAST', '']
+    assert list(result['section_no']) == ['1', '1', '1', '10']
+    assert list(result['round']) == ['東西リーグラウンド', '東西リーグラウンド',
+                                     '交流戦ラウンド', '東西リーグラウンド']
+    assert list(result['status']) == ['試合終了', '試合終了', '試合終了', 'ＶＳ']
+    assert list(result['match_number']) == ['35000', '35001', '35002', '']
+    assert set(result['stadium']) == {'未定'}
+
+
+@pytest.mark.parametrize(('row', 'reason'), [
+    (('新ラウンド', '第１節第１日', '神戸', '1-0', '長崎'), 'Unexpected'),
+    (('交流戦ラウンド', '第１節第１日', '神戸', '1-0', '鹿島'), 'does not appear'),
+    (('東西リーグラウンドEAST', '第２節第１日', '神戸', '1-0', '長崎'), 'both EAST and WEST'),
+])
+def test_u21_rows_that_cannot_be_placed_fail_loudly(redirected_jleaguecup_paths, row, reason) -> None:
+    _u21_rows(('東西リーグラウンドWEST', '第１節第１日', '神戸', '4-0', '長崎'), row,
+              ).to_csv(redirected_jleaguecup_paths / '26_27_frame40.csv')
+    with pytest.raises(ValueError, match=reason):
+        make_u21_csv(2026)

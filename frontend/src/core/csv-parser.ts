@@ -71,12 +71,9 @@ export function parseCsvResults(
   if (defaultGroup === 'null') defaultGroup = 'DefaultGroup';
   const hasGroupColumn = fields.includes('group');
 
-  for (const match of data) {
-    const homeTeam = renameTeam(match.home_team);
-    const awayTeam = renameTeam(match.away_team);
-    const csvGroup = hasGroupColumn ? match.group : undefined;
-    const group = (csvGroup && csvGroup !== '') ? csvGroup : (defaultGroup ?? 'DefaultGroup');
-
+  // Each side is entered in its own group.  They differ only in an interleague
+  // match, which must not bring the opponent into the other group's table.
+  const enterTeam = (group: string, team: string): void => {
     if (!(group in teamMap)) {
       teamMap[group] = {};
       for (const rawTeamName of teamList) {
@@ -84,8 +81,19 @@ export function parseCsvResults(
         teamMap[group][teamName] = { df: [], latestStats: new TeamStats(), displayStats: new TeamStats() };
       }
     }
-    if (!(homeTeam in teamMap[group])) teamMap[group][homeTeam] = { df: [], latestStats: new TeamStats(), displayStats: new TeamStats() };
-    if (!(awayTeam in teamMap[group])) teamMap[group][awayTeam] = { df: [], latestStats: new TeamStats(), displayStats: new TeamStats() };
+    if (!(team in teamMap[group])) {
+      teamMap[group][team] = { df: [], latestStats: new TeamStats(), displayStats: new TeamStats() };
+    }
+  };
+
+  for (const match of data) {
+    const homeTeam = renameTeam(match.home_team);
+    const awayTeam = renameTeam(match.away_team);
+    const csvGroup = hasGroupColumn ? match.group : undefined;
+    const homeGroup = (csvGroup && csvGroup !== '') ? csvGroup : (defaultGroup ?? 'DefaultGroup');
+    const awayGroup = (hasGroupColumn && match.away_group) ? match.away_group : homeGroup;
+    enterTeam(homeGroup, homeTeam);
+    enterTeam(awayGroup, awayTeam);
 
     let matchDateStr = match.match_date;
     const matchDate = new Date(match.match_date);
@@ -123,7 +131,7 @@ export function parseCsvResults(
       live,
       timezone,
     };
-    teamMap[group][homeTeam].df.push(homeMatch);
+    teamMap[homeGroup][homeTeam].df.push(homeMatch);
 
     const awayMatch: TeamMatch = {
       is_home: false,
@@ -144,7 +152,7 @@ export function parseCsvResults(
       live,
       timezone,
     };
-    teamMap[group][awayTeam].df.push(awayMatch);
+    teamMap[awayGroup][awayTeam].df.push(awayMatch);
   }
 
   return teamMap;
