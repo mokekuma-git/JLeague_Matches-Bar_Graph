@@ -564,7 +564,6 @@ def test_u21_interleague_match_is_one_row_with_both_sides(redirected_jleaguecup_
               ('東西リーグラウンドWEST', '第１節第２日', '神戸', '4-0', '長崎'),
               ('交流戦ラウンド', '第１節第１日', '神戸', '1-0', '東京Ｖ'),
               ('東西リーグラウンドEAST', '第１０節第１日', 'FC東京', 'vs', '東京Ｖ'),
-              ('プレーオフラウンド', '第１節第１日', '東京Ｖ', 'vs', '未定'),
               ).to_csv(redirected_jleaguecup_paths / '26_27_frame40.csv')
 
     make_u21_csv(2026)
@@ -592,3 +591,105 @@ def test_u21_rows_that_cannot_be_placed_fail_loudly(redirected_jleaguecup_paths,
               ).to_csv(redirected_jleaguecup_paths / '26_27_frame40.csv')
     with pytest.raises(ValueError, match=reason):
         make_u21_csv(2026)
+
+
+# Two clubs a side are enough for the semi-finals; the rest pad the ranks down to 5th.
+_U21_EAST = ['浦和', 'FC東京', '東京Ｖ', '川崎Ｆ', '清水', '磐田']
+_U21_WEST = ['名古屋', 'Ｇ大阪', '神戸', '岡山', '長崎']
+
+
+def _u21_season(*playoff) -> pd.DataFrame:
+    """A finished league in which each club ranks where it is listed above, plus play-off rows."""
+    league = [(f'東西リーグラウンド{side}', '第１節第１日', club, f'{len(clubs) - i}-0', clubs[-1])
+              for side, clubs in (('EAST', _U21_EAST), ('WEST', _U21_WEST))
+              for i, club in enumerate(clubs[:-1])]
+    rows = _u21_rows(*league, *[('プレーオフラウンド', *row[:4]) for row in playoff])
+    for i, (*_, match_date, note) in enumerate(playoff, start=len(league)):
+        rows.loc[i, ['試合日', 'インターネット中継・TV放送']] = [match_date, note]
+    for column in ('ホーム', 'アウェイ'):
+        rows[column] = rows[column].replace('U-21未定', '未定')
+    return rows
+
+
+def _u21_playoff_csv(tmp_path: Path, *playoff) -> pd.DataFrame:
+    _u21_season(*playoff).to_csv(tmp_path / '26_27_frame40.csv')
+    make_u21_csv(2026)
+    return pd.read_csv(tmp_path / '26-27_allmatch_result-U21_PO.csv',
+                       index_col=0, dtype=str, keep_default_na=False)
+
+
+# What the site lists before the pairings are known: a row per possible host.
+_U21_HOSTS = [('第１節第１日', club, 'vs', '未定', '27/04/03(土)', '対戦カードは準決勝も含め後日決定')
+              for club in _U21_EAST] + \
+             [('第２節第２日', club, 'vs', '未定', '27/04/11(日)', '対戦カードは準決勝も含め後日決定')
+              for club in _U21_WEST]
+_U21_FINALS = [('第３節第２日', '未定', 'vs', '未定', '27/04/18(日)', 'ＤＡＺＮ　※決勝'),
+               ('第３節第１日', '未定', 'vs', '未定', '27/04/17(土)', 'ＤＡＺＮ　※３位決定戦')]
+
+
+def _fixtures(result: pd.DataFrame, *rounds: str) -> list[tuple[str, ...]]:
+    chosen = result[result['round'].isin(rounds)] if rounds else result
+    return list(chosen[['round', 'leg', 'match_date', 'home_team', 'away_team']]
+                .itertuples(index=False, name=None))
+
+
+def test_u21_playoff_shows_regulation_slots_until_pairings_are_announced(
+        redirected_jleaguecup_paths) -> None:
+    result = _u21_playoff_csv(redirected_jleaguecup_paths, *_U21_HOSTS, *_U21_FINALS)
+
+    # Eleven possible hosts are not eleven matches.
+    assert _fixtures(result) == [
+        ('準決勝', '', '2027/04/03', 'EAST 1位', 'WEST 2位'),
+        ('5位決定戦', '1', '2027/04/03', 'EAST 3位', 'WEST 3位'),
+        ('7位決定戦', '1', '2027/04/03', 'EAST 4位', 'WEST 4位'),
+        ('9位決定戦', '1', '2027/04/03', 'EAST 5位', 'WEST 5位'),
+        ('準決勝', '', '2027/04/11', 'WEST 1位', 'EAST 2位'),
+        ('5位決定戦', '2', '2027/04/11', 'WEST 3位', 'EAST 3位'),
+        ('7位決定戦', '2', '2027/04/11', 'WEST 4位', 'EAST 4位'),
+        ('9位決定戦', '2', '2027/04/11', 'WEST 5位', 'EAST 5位'),
+        ('3位決定戦', '', '2027/04/17', '準決勝1の敗者', '準決勝2の敗者'),
+        ('決勝', '', '2027/04/18', '準決勝1の勝者', '準決勝2の勝者'),
+    ]
+    assert set(result['status']) == {'ＶＳ'}
+    legs = result[result['round'] == '5位決定戦']
+    assert legs['match_index_in_section'].nunique() == 1
+
+
+def test_u21_playoff_takes_clubs_and_results_from_the_site(redirected_jleaguecup_paths) -> None:
+    first_semi = ('第１節第２日', '浦和', '1-1(PK4-5)', 'Ｇ大阪', '27/04/04(日)', 'ＤＡＺＮ')
+    # The hosts' rows suggest the second week, but the site has the last word.
+    second_semi = ('第１節第２日', '名古屋', 'vs', 'FC東京', '27/04/04(日)', 'ＤＡＺＮ')
+    # Only the first leg of the 5th-place tie is up, so the second keeps the opening date
+    # of its week; the unused hosts are still listed.
+    leg = ('第１節第１日', '東京Ｖ', '2-0', '神戸', '27/04/03(土)', 'ＤＡＺＮ')
+    result = _u21_playoff_csv(redirected_jleaguecup_paths, first_semi, second_semi, leg,
+                              *_U21_HOSTS, *_U21_FINALS)
+    assert _fixtures(result, '準決勝', '5位決定戦', '3位決定戦', '決勝') == [
+        ('5位決定戦', '1', '2027/04/03', '東京Ｖ', '神戸'),
+        ('準決勝', '', '2027/04/04', '浦和', 'Ｇ大阪'),
+        ('準決勝', '', '2027/04/04', '名古屋', 'FC東京'),
+        ('5位決定戦', '2', '2027/04/11', '神戸', '東京Ｖ'),
+        ('3位決定戦', '', '2027/04/17', '浦和', '準決勝2の敗者'),
+        ('決勝', '', '2027/04/18', 'Ｇ大阪', '準決勝2の勝者'),
+    ]
+    semi = result[result['home_team'] == '浦和'].iloc[0]
+    assert (semi['home_pk_score'], semi['away_pk_score'], semi['status']) == ('4', '5', '試合終了')
+
+    # The finals are told apart by who is in them, whichever side the site calls home.
+    result = _u21_playoff_csv(
+        redirected_jleaguecup_paths, first_semi, (*second_semi[:2], '3-0', *second_semi[3:]), leg,
+        *_U21_HOSTS,
+        ('第３節第１日', '名古屋', '2-1', 'Ｇ大阪', '27/04/17(土)', 'ＤＡＺＮ'),
+        ('第３節第１日', '浦和', 'vs', 'FC東京', '27/04/17(土)', 'ＤＡＺＮ'))
+    assert _fixtures(result, '3位決定戦', '決勝') == [
+        ('決勝', '', '2027/04/17', '名古屋', 'Ｇ大阪'),
+        ('3位決定戦', '', '2027/04/17', '浦和', 'FC東京'),
+    ]
+
+
+def test_u21_playoff_fixture_that_contradicts_the_standings_fails(redirected_jleaguecup_paths) -> None:
+    with pytest.raises(ValueError, match='fits no tie'):
+        _u21_playoff_csv(redirected_jleaguecup_paths, *_U21_HOSTS, *_U21_FINALS,
+                         ('第１節第１日', '浦和', 'vs', '神戸', '27/04/03(土)', 'ＤＡＺＮ'))
+    # The league table is published all the same.
+    assert (redirected_jleaguecup_paths / '26-27_allmatch_result-U21_League.csv').exists()

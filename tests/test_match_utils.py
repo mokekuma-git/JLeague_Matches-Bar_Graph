@@ -231,11 +231,12 @@ def test_season_entry_rejects_empty_bracket_topology():
         ]})
 
 
-def test_season_entry_accepts_known_topology_source(caplog):
+@pytest.mark.parametrize('source', ['feeder_reference', 'match_index'])
+def test_season_entry_accepts_known_topology_source(caplog, source):
     with caplog.at_level(logging.WARNING, logger='match_utils'):
         _bracket_entry({'bracket_blocks': [
             {'label': 'X', 'bracket_order': ['A', 'B'],
-             'topology_source': 'feeder_reference'},
+             'topology_source': source},
         ]})
     assert caplog.text == ''
 

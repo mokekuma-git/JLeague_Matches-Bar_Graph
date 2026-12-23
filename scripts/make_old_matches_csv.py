@@ -567,18 +567,56 @@ def make_jyouthcup_csv(year: int) -> None:
 
 _FRAME_ID_U21 = 40  # competition_frame_ids for U-21 Ｊリーグ (SFMS01)
 _U21_LEAGUE_ROUND = re.compile(r'(東西リーグラウンド)(EAST|WEST)$')
+_U21_PLAYOFF_ROUND = 'プレーオフラウンド'
+_U21_UNDECIDED = '未定'
+
+# The play-off matches the regulations fix before any club is known (試合実施要項
+# 第13条): round, section_no, and one (site's 節, home, away) per leg.  Ties are
+# listed in bracket order.  EAST clubs host in the first week, WEST in the second.
+_U21_PLAYOFF_TIES: tuple[tuple[str, int, tuple[tuple[int, str, str], ...]], ...] = (
+    ('準決勝', -2, ((1, 'EAST 1位', 'WEST 2位'),)),
+    ('準決勝', -2, ((2, 'WEST 1位', 'EAST 2位'),)),
+    ('決勝', -1, ((3, '準決勝1の勝者', '準決勝2の勝者'),)),
+    ('3位決定戦', -1, ((3, '準決勝1の敗者', '準決勝2の敗者'),)),
+    ('5位決定戦', -1, ((1, 'EAST 3位', 'WEST 3位'), (2, 'WEST 3位', 'EAST 3位'))),
+    ('7位決定戦', -1, ((1, 'EAST 4位', 'WEST 4位'), (2, 'WEST 4位', 'EAST 4位'))),
+    ('9位決定戦', -1, ((1, 'EAST 5位', 'WEST 5位'), (2, 'WEST 5位', 'EAST 5位'))),
+)
+
+
+def _u21_matches(rows: pd.DataFrame) -> pd.DataFrame:
+    """Read the columns every U-21 Ｊリーグ round shares from SFMS01 rows."""
+    score = rows['スコア'].fillna('').astype(str)
+    goals = score.str.extract(r'^(\d+)-(\d+)').fillna('')
+    pks = score.str.extract(r'\(PK(\d+)-(\d+)\)').fillna('')
+    match_date = rows['試合日'].map(_jyouthcup_match_date)
+    return pd.DataFrame({
+        'match_date': match_date,
+        'section_no': rows['節'].map(
+            lambda v: int(re.match(r'第(\d+)節', unicodedata.normalize('NFKC', str(v)))[1])),
+        'start_time': rows['K/O時刻'].fillna('').astype(str),
+        'stadium': rows['スタジアム'].fillna('').astype(str).replace('●未定●', _U21_UNDECIDED),
+        'home_team': rows['ホーム'].str.removeprefix('U-21'),
+        'home_goal': goals[0],
+        'away_goal': goals[1],
+        'away_team': rows['アウェイ'].str.removeprefix('U-21'),
+        'status': [_derive_status(s, d) for s, d in zip(score, match_date)],
+        'home_pk_score': pks[0],
+        'away_pk_score': pks[1],
+        'match_number': pd.to_numeric(rows['match_card_id'], errors='coerce').astype('Int64'),
+    })
 
 
 def make_u21_csv(year: int) -> None:
-    """Convert the U-21 Ｊリーグ league rounds into one published CSV.
+    """Convert the U-21 Ｊリーグ into one CSV for the league rounds and one for the play-offs.
 
     EAST and WEST clubs meet in the 交流戦ラウンド as well, and those points count
     in each club's own table.  Such a match stays a single row: `group` is the home
     club's side and `away_group` the away club's.  Both rounds number their sections
     from 1, so `round` tells them apart.
 
-    The play-offs are left out until their view exists; any other 大会 value raises,
-    so that a new stage fails the daily run instead of silently going missing.
+    Any other 大会 value raises, so that a new stage fails the daily run instead of
+    silently going missing.
     """
     filename = intermediate_csv_path(config, year, _FRAME_ID_U21)
     if not filename.exists():
@@ -587,51 +625,139 @@ def make_u21_csv(year: int) -> None:
     rows = pd.read_csv(filename, index_col=0)
     names = rows['大会'].map(lambda v: unicodedata.normalize('NFKC', str(v)).split()[-1])
     is_league = names.map(lambda name: _U21_LEAGUE_ROUND.match(name) is not None)
-    is_interleague = names == '交流戦ラウンド'
-    unknown = names[~(is_league | is_interleague | (names == 'プレーオフラウンド'))]
+    is_playoff = names == _U21_PLAYOFF_ROUND
+    unknown = names[~(is_league | is_playoff | (names == '交流戦ラウンド'))]
     if not unknown.empty:
         raise ValueError(f'Unexpected U-21 Ｊリーグ 大会 values: {sorted(set(unknown))}')
+    season = _season_label_from_matches(rows, year)
 
+    result = _u21_matches(rows[~is_playoff]).reset_index(drop=True)
+    names = names[~is_playoff].reset_index(drop=True)
     # The league round is where the site says which side a club belongs to.
     sides: dict[str, str] = {}
-    for name, home, away in zip(names[is_league], rows.loc[is_league, 'ホーム'],
-                                rows.loc[is_league, 'アウェイ']):
-        side = _U21_LEAGUE_ROUND.match(name)[2]
-        for team in (home, away):
-            if sides.setdefault(team, side) != side:
+    for name, home, away in zip(names, result['home_team'], result['away_team']):
+        league_round = _U21_LEAGUE_ROUND.match(name)
+        for team in (home, away) if league_round else ():
+            if sides.setdefault(team, league_round[2]) != league_round[2]:
                 raise ValueError(f'{team} is listed in both EAST and WEST')
-
-    keep = is_league | is_interleague
-    rows, names = rows[keep].reset_index(drop=True), names[keep].reset_index(drop=True)
-    score = rows['スコア'].fillna('').astype(str)
-    goals = score.str.extract(r'^(\d+)-(\d+)')
-    result = pd.DataFrame({
-        'match_date': rows['試合日'].map(_jyouthcup_match_date),
-        'section_no': rows['節'].map(
-            lambda v: int(re.match(r'第(\d+)節', unicodedata.normalize('NFKC', str(v)))[1])),
-        'start_time': rows['K/O時刻'].fillna('').astype(str),
-        'stadium': rows['スタジアム'].fillna('').astype(str).replace('●未定●', '未定'),
-        'home_team': rows['ホーム'].str.removeprefix('U-21'),
-        'home_goal': goals[0].fillna(''),
-        'away_goal': goals[1].fillna(''),
-        'away_team': rows['アウェイ'].str.removeprefix('U-21'),
-        'group': rows['ホーム'].map(sides),
-        'away_group': rows['アウェイ'].map(sides),
-        'round': names.str.replace(_U21_LEAGUE_ROUND, r'\1', regex=True),
-        'match_number': pd.to_numeric(rows['match_card_id'], errors='coerce').astype('Int64'),
-    })
+    result['group'] = result['home_team'].map(sides)
+    result['away_group'] = result['away_team'].map(sides)
     if result[['group', 'away_group']].isna().any(axis=None):
         raise ValueError('An interleague club does not appear in the league round')
-    result['status'] = [_derive_status(s, d) for s, d in zip(score, result['match_date'])]
+    standings = _u21_standings(result, sides)
     result['away_group'] = result['away_group'].where(result['away_group'] != result['group'], '')
-    result.insert(2, 'match_index_in_section',
-                  result.groupby([names, 'section_no']).cumcount() + 1)
+    result['round'] = names.str.replace(_U21_LEAGUE_ROUND, r'\1', regex=True)
+    result['match_index_in_section'] = result.groupby([names, 'section_no']).cumcount() + 1
     columns = ['match_date', 'section_no', 'match_index_in_section', 'start_time', 'stadium',
                'home_team', 'home_goal', 'away_goal', 'away_team', 'status',
                'group', 'away_group', 'round', 'match_number']
-    season = _season_label_from_matches(rows, year)
     _write_csv_if_changed(result[columns], config.get_format_str(
         'match_data.league_csv_path', season=season, competition='U21_League'))
+
+    if is_playoff.any():
+        playoff = _u21_matches(rows[is_playoff])
+        playoff['note'] = rows.loc[is_playoff, 'インターネット中継・TV放送'].map(
+            lambda v: unicodedata.normalize('NFKC', str(v)))
+        columns = ['match_date', 'section_no', 'match_index_in_section', 'start_time', 'stadium',
+                   'home_team', 'home_goal', 'away_goal', 'away_team', 'status',
+                   'round', 'home_pk_score', 'away_pk_score', 'leg', 'match_number']
+        _write_csv_if_changed(_u21_playoff(playoff, standings)[columns], config.get_format_str(
+            'match_data.league_csv_path', season=season, competition='U21_PO'))
+
+
+def _u21_standings(league: pd.DataFrame, sides: dict[str, str]) -> dict[str, str]:
+    """Map 'EAST 1位' etc. to clubs: points, then goal difference, then goals scored.
+
+    Clubs level on all three are left in no particular order.  The caller only uses a
+    rank that agrees with the published fixture, so a wrong guess cannot get through.
+    """
+    table = {team: [0, 0, 0] for team in sides}
+    for row in league[league['home_goal'] != ''].itertuples():
+        home, away = int(row.home_goal), int(row.away_goal)
+        for team, scored, lost in ((row.home_team, home, away), (row.away_team, away, home)):
+            points = 3 if scored > lost else 1 if scored == lost else 0
+            table[team] = [a + b for a, b in zip(table[team], (points, scored - lost, scored))]
+    return {
+        f'{side} {rank}位': team
+        for side in sorted(set(sides.values()))
+        for rank, team in enumerate(sorted((t for t in sides if sides[t] == side),
+                                           key=lambda t: table[t], reverse=True), start=1)
+    }
+
+
+def _u21_playoff(site: pd.DataFrame, clubs: dict[str, str]) -> pd.DataFrame:
+    """Lay the site's play-off rows over the ties the regulations fix.
+
+    Until the pairings are announced the site lists one 'club v 未定' row per possible
+    host, more rows than there are matches.  A tie therefore keeps its slot names
+    ('EAST 1位') until a row with both clubs appears, and takes only the opening date of
+    its week.  An announced fixture that fits no tie raises.
+    """
+    clubs = dict(clubs)
+    shown: dict[str, str] = {}  # slots whose club the site has announced or decided
+    pairs = pd.Series([frozenset(pair) for pair in zip(site['home_team'], site['away_team'])],
+                      index=site.index)
+    used: set[object] = set()
+    result = []
+    index_in_section: dict[int, int] = {}
+    semifinals = 0
+    for round_name, section_no, legs in _U21_PLAYOFF_TIES:
+        index_in_section[section_no] = index_in_section.get(section_no, 0) + 1
+        announced = []
+        for _, home, away in legs:
+            # Not by week: that is only where an unannounced tie is expected.
+            fits = pairs == frozenset((clubs.get(home), clubs.get(away)))
+            if len(legs) > 1:
+                fits &= site['home_team'] == clubs.get(home)
+            announced.append(site[fits])
+        if any(len(fixture) for fixture in announced):
+            shown.update((slot, clubs[slot]) for slot in legs[0][1:])
+        for leg, ((week, home, away), fixture) in enumerate(zip(legs, announced), start=1):
+            if len(fixture):
+                match = fixture.iloc[0].to_dict()
+                used.add(fixture.index[0])
+            else:
+                in_week = site[site['section_no'] == week]
+                if in_week.empty:
+                    raise ValueError(f'The site lists no play-off match in 第{week}節')
+                named = in_week[in_week['note'].str.contains(f'※{round_name}')]
+                if len(named) == 1:
+                    match = named.iloc[0].to_dict()
+                else:
+                    match = {'match_date': in_week['match_date'].min(), 'start_time': '',
+                             'stadium': _U21_UNDECIDED}
+                match.update(home_team=shown.get(home, home), away_team=shown.get(away, away),
+                             home_goal='', away_goal='', home_pk_score='', away_pk_score='',
+                             status='ＶＳ', match_number=pd.NA)
+            match.update(round=round_name, section_no=section_no,
+                         match_index_in_section=index_in_section[section_no],
+                         leg=str(leg) if len(legs) > 1 else '')
+            result.append(match)
+        if round_name == '準決勝':
+            semifinals += 1
+            decided = _decided_teams(result[-1])
+            if decided:
+                results = dict(zip(
+                    (f'準決勝{semifinals}の勝者', f'準決勝{semifinals}の敗者'), decided))
+                shown.update(results)
+                clubs.update(results)
+    for index, pair in pairs.items():
+        if _U21_UNDECIDED not in pair and index not in used:
+            raise ValueError(f'Play-off fixture {" v ".join(sorted(pair))} fits no tie; '
+                             'check it against the group standings')
+    table = pd.DataFrame(result).astype({'match_number': 'Int64'})
+    return table.sort_values(['match_date', 'section_no', 'match_index_in_section'],
+                             kind='stable').reset_index(drop=True)
+
+
+def _decided_teams(match: dict) -> tuple[str, str] | None:
+    """(winner, loser) of a single match by goals, then penalties; None while undecided."""
+    for kind in ('goal', 'pk_score'):
+        home, away = match[f'home_{kind}'], match[f'away_{kind}']
+        if home and away and int(home) != int(away):
+            teams = (match['home_team'], match['away_team'])
+            return teams if int(home) > int(away) else teams[::-1]
+    return None
 
 
 def _write_csv_if_changed(df: pd.DataFrame, csv_name: str) -> None:

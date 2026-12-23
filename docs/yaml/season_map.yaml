@@ -916,7 +916,40 @@ jleague:
           promotion_count: 2
           relegation_count: 0
           teams: []
-          note: [東西それぞれのホーム&アウェイ (東西リーグラウンド) と、相手グループの全クラブと1試合ずつ戦う交流戦ラウンドの勝点を合計して、EAST・WEST それぞれの順位を決める。, 各グループ1・2位はプレーオフラウンドの準決勝へ進出し、3〜5位は相手グループの同順位と順位決定戦を行う。プレーオフラウンドは未掲載。]
+          note: [東西それぞれのホーム&アウェイ (東西リーグラウンド) と、相手グループの全クラブと1試合ずつ戦う交流戦ラウンドの勝点を合計して、EAST・WEST それぞれの順位を決める。, 各グループ1・2位はプレーオフラウンドの準決勝へ進出し、3〜5位は相手グループの同順位と順位決定戦を行う。]
+          data_source:
+            label: 'Jリーグ公式: U-21 Jリーグ'
+            url: https://www.jleague.jp/special/u-21/
+    U21_PO:
+      league_display: U-21 Jリーグ プレーオフラウンド
+      view_type: [bracket]
+      aggregate_tiebreak_order: [wins, penalties]
+      seasons:
+        26-27:
+          round_start_options: [__multi_section__]
+          bracket_blocks:
+          - label: 準決勝・決勝
+            bracket_order: [EAST 1位, WEST 2位, WEST 1位, EAST 2位]
+            round_filter: [準決勝, 決勝]
+            topology_source: match_index
+            inclusive_tree: true
+          - label: 3位決定戦
+            bracket_order: [準決勝1の敗者, 準決勝2の敗者]
+            round_filter: [3位決定戦]
+            topology_source: match_index
+          - label: 5位決定戦
+            bracket_order: [EAST 3位, WEST 3位]
+            round_filter: [5位決定戦]
+            topology_source: match_index
+          - label: 7位決定戦
+            bracket_order: [EAST 4位, WEST 4位]
+            round_filter: [7位決定戦]
+            topology_source: match_index
+          - label: 9位決定戦
+            bracket_order: [EAST 5位, WEST 5位]
+            round_filter: [9位決定戦]
+            topology_source: match_index
+          note: [対戦カードは東西リーグラウンド第10節 (2027年3月14日) の終了後に決まる。それまでは「EAST 1位」などの枠と、各週の初日を仮の日付として表示し、公式発表後にクラブ名・日時・会場へ自動で切り替わる。, 準決勝・3位決定戦・決勝は1試合制。準決勝と3位決定戦は同点ならPK戦、決勝は同点なら延長戦とPK戦を行う。, 5位・7位・9位決定戦はホーム&アウェイ2試合。勝利数、得失点差、PK戦の順で決定。EAST 6位は11位となり対戦なし。]
           data_source:
             label: 'Jリーグ公式: U-21 Jリーグ'
             url: https://www.jleague.jp/special/u-21/

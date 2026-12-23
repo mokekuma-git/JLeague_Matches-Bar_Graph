@@ -58,7 +58,7 @@ const groupedCompetitions: {
   {
     key: 'U21',
     label: 'competition.u21League',
-    stages: { U21_League: 'stage.league' },
+    stages: { U21_League: 'stage.league', U21_PO: 'stage.playoff' },
   },
   {
     key: 'JYouthCup',

@@ -8,8 +8,8 @@ import type { AggregateTiebreakCriterion, TopologySource } from '../types/season
 import type { BracketNode, DecidedBy, LegDetail } from './bracket-types';
 import { normalizeBracketRoundLabel } from './round-label';
 import {
-  buildTopologyFromRounds, childPairKey, deriveTopologyFromFeederReferences,
-  determineWinner, parseSlotReference, type ReferenceTopology,
+  buildTopologyFromRounds, childPairKey, deriveTiesFromMatchIndex, deriveTopologyFromFeederReferences,
+  determineWinner, parseSlotReference, type ReferenceTopology, type TiesByPosition,
 } from './bracket-reference-graph';
 
 /**
@@ -297,7 +297,18 @@ function resolveMatch(
   aggregateTiebreakOrder: AggregateTiebreakCriterion[],
   children: [BracketNode | null, BracketNode | null] = [null, null],
 ): BracketNode {
-  const matches = findMatches(rows, upperTeam, lowerTeam);
+  return nodeFromTie(
+    findMatches(rows, upperTeam, lowerTeam), upperTeam, lowerTeam, aggregateTiebreakOrder, children,
+  );
+}
+
+function nodeFromTie(
+  matches: RawMatchRow[],
+  upperTeam: string | null,
+  lowerTeam: string | null,
+  aggregateTiebreakOrder: AggregateTiebreakCriterion[],
+  children: [BracketNode | null, BracketNode | null] = [null, null],
+): BracketNode {
   if (matches.length <= 1) {
     return nodeFromMatch(matches[0], upperTeam, lowerTeam, children);
   }
@@ -365,17 +376,22 @@ function buildNode(
   aggregateTiebreakOrder: AggregateTiebreakCriterion[],
   pairingOrders?: number[][],
   topology?: ReferenceTopology,
+  tiesByPosition?: TiesByPosition,
 ): BracketNode {
   // Position-based leaf linkage only applies when `teams` is the canonical
   // entry-round array the topology was derived from (same pair count).
   // Other lengths (e.g. round-start collapsed/extended arrays) fall back to
   // name matching, which already works for those cases.
   const usePositionLeaves = topology != null && topology.leafMatchNumbers.length === teams.length / 2;
+  const ties = tiesByPosition?.[0].length === teams.length / 2 ? tiesByPosition : undefined;
 
-  const resolveLeaf = (pairIndex: number, upperTeam: string | null, lowerTeam: string | null): BracketNode => (
-    (usePositionLeaves && resolveLeafByPosition(topology, pairIndex, upperTeam, lowerTeam))
-      || resolveMatch(rows, upperTeam, lowerTeam, aggregateTiebreakOrder)
-  );
+  const resolveLeaf = (pairIndex: number, upperTeam: string | null, lowerTeam: string | null): BracketNode => {
+    // The first leg states who plays; `teams` may still hold the slot names.
+    const tie = ties?.[0][pairIndex];
+    if (tie) return nodeFromTie(tie, tie[0].home_team, tie[0].away_team, aggregateTiebreakOrder);
+    return (usePositionLeaves && resolveLeafByPosition(topology, pairIndex, upperTeam, lowerTeam))
+      || resolveMatch(rows, upperTeam, lowerTeam, aggregateTiebreakOrder);
+  };
 
   if (teams.length === 2) {
     return resolveLeaf(0, teams[0], teams[1]);
@@ -397,7 +413,10 @@ function buildNode(
     for (let i = 0; i < orderedNodes.length; i += 2) {
       const upper = orderedNodes[i];
       const lower = orderedNodes[i + 1];
-      const positionNode = topology && resolveInternalByPosition(topology, upper, lower);
+      const tie = ties?.[level + 1]?.[i / 2];
+      const positionNode = tie
+        ? nodeFromTie(tie, upper.winner, lower.winner, aggregateTiebreakOrder, [upper, lower])
+        : topology && resolveInternalByPosition(topology, upper, lower);
       nextLevel.push(positionNode || resolveMatch(
         rows,
         upper.winner,
@@ -441,7 +460,23 @@ export function buildBracket(
   return buildNode(
     rows, bracketOrder, aggregateTiebreakOrder, pairingOrders,
     resolveTopology(rows, pairingOrders, bracketTopology, topologySource),
+    bracketTopology ? undefined : resolveTies(rows, topologySource),
   );
+}
+
+/** Positions for `topology_source: match_index`; a failure is reported, as below. */
+function resolveTies(
+  rows: RawMatchRow[], topologySource: TopologySource | undefined,
+): TiesByPosition | undefined {
+  if (topologySource !== 'match_index') return undefined;
+  const ties = deriveTiesFromMatchIndex(rows);
+  if (!ties) {
+    console.warn(
+      '[bracket] topology_source "match_index" does not fit these CSV rows; '
+      + 'falling back to team-name matching',
+    );
+  }
+  return ties ?? undefined;
 }
 
 /**

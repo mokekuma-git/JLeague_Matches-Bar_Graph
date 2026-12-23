@@ -44,7 +44,7 @@ export type AggregateTiebreakCriterion = 'wins' | 'away_goals' | 'penalties';
 // An independent bracket block within a multi-block tournament.
 // Each block is rendered as a separate bracket tree on the same page.
 /** Ways a bracket topology can be derived from CSV when it is not pinned. */
-export type TopologySource = 'feeder_reference';
+export type TopologySource = 'feeder_reference' | 'match_index';
 
 export interface BracketBlock {
   label: string;                    // Section heading (e.g. "1st Round Group A")
@@ -62,6 +62,9 @@ export interface BracketBlock {
   // 'feeder_reference' = the CSV encodes it as "No.Xの勝者" slot text (FIFA /
   // JFA style). Declaring it makes a failed derivation visible instead of
   // silently collapsing the bracket (#307).
+  // 'match_index' = section_no and match_index_in_section are the bracket
+  // position. bracket_order then only names the slots ("EAST 1位"); the clubs
+  // come from the CSV as soon as it has them.
   topology_source?: TopologySource;
   // Marks the block whose bracket_order is the season-wide inclusive tree order.
   // Needed only when multiple non-matchup blocks exist (e.g. feeder blocks +

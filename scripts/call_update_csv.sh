@@ -151,9 +151,12 @@ if [ -n "${GITHUB_OUTPUT:-}" ]; then
   echo "jyouth_fetch_succeeded=$LAST_READER_SUCCEEDED" >> "$GITHUB_OUTPUT"
 fi
 run_reader uv run python scripts/make_old_matches_csv.py --competition JYouthCup -y 2026
-# U-21 J.League 26-27: search code 2026, frame 40 (csv/26_27_frame40.csv).
-run_reader uv run python scripts/legacy/read_older2020_matches.py -y 2026 --frame 40
-run_reader uv run python scripts/make_old_matches_csv.py --competition U21 -y 2026
+# U-21 J.League 26-27: search code 2026, frame 40 (csv/26_27_frame40.csv). The
+# play-offs end the season, so their completion retires both rounds.
+if should_update_competition U21_PO; then
+  run_reader uv run python scripts/legacy/read_older2020_matches.py -y 2026 --frame 40
+  run_reader uv run python scripts/make_old_matches_csv.py --competition U21 -y 2026
+fi
 # run_reader uv run python src/read_aclgl_matches.py
 
 if [ ${#FAILED[@]} -gt 0 ]; then

@@ -38,6 +38,7 @@ export const ja = {
   'stage.group': 'グループステージ',
   'stage.league': 'リーグステージ',
   'stage.knockout': '決勝トーナメント',
+  'stage.playoff': 'プレーオフラウンド',
   'stage.asianQualifiers': 'アジア最終予選',
   'stage.first': '1stステージ',
   'stage.second': '2ndステージ',

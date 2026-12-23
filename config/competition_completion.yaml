@@ -29,3 +29,8 @@ competitions:
     expected_matches: 90
     final_rounds: [第18節]
     draws_allowed: true
+  # The U-21 J.League season ends with these ten matches.
+  U21_PO:
+    csv_path: docs/csv/26-27_allmatch_result-U21_PO.csv
+    expected_matches: 10
+    final_rounds: [決勝]

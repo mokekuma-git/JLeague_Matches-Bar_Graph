@@ -232,3 +232,33 @@ export function deriveTopologyFromFeederReferences(
 
   return { leafMatchNumbers, parentByChildPair, rowsByMatchNumber };
 }
+
+/** CSV rows of every tie, by round (entry round first) and bracket position. */
+export type TiesByPosition = RawMatchRow[][][];
+
+/**
+ * Read the bracket positions from section_no (round) and match_index_in_section
+ * (position), for blocks that declare `topology_source: match_index`.
+ *
+ * Both legs of a tie share the index, so this also covers home-and-away ties,
+ * which match_number cannot link. The index counts across every round played at
+ * one depth, so only its order within the block matters.
+ * Returns null when the rows do not halve round by round down to one tie.
+ */
+export function deriveTiesFromMatchIndex(rows: RawMatchRow[]): TiesByPosition | null {
+  const rounds = new Map<number, Map<number, RawMatchRow[]>>();
+  for (const row of rows) {
+    const depth = Number.parseInt(row.section_no, 10);
+    const index = Number.parseInt(row.match_index_in_section, 10);
+    if (Number.isNaN(depth) || Number.isNaN(index)) return null;
+    if (!rounds.has(depth)) rounds.set(depth, new Map());
+    const round = rounds.get(depth)!;
+    round.set(index, [...(round.get(index) ?? []), row]);
+  }
+  const inOrder = <T>(map: Map<number, T>): T[] =>
+    [...map.entries()].sort(([a], [b]) => a - b).map(([, value]) => value);
+  const ties = inOrder(rounds).map(round => inOrder(round)
+    .map(legs => [...legs].sort((a, b) => (a.leg ?? '').localeCompare(b.leg ?? ''))));
+  const halves = ties.every((round, level) => round.length === 2 ** (ties.length - 1 - level));
+  return ties.length > 0 && halves ? ties : null;
+}

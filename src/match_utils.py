@@ -172,7 +172,8 @@ class SeasonEntry:
 
     # How a block's topology may be derived when bracket_topology is absent.
     # 'feeder_reference' = the CSV encodes it as "No.Xの勝者" slot text.
-    TOPOLOGY_SOURCES: set[str] = {'feeder_reference'}
+    # 'match_index' = section_no and match_index_in_section are the bracket position.
+    TOPOLOGY_SOURCES: set[str] = {'feeder_reference', 'match_index'}
 
     KNOWN_KEYS: set[str] = REQUIRED_KEYS | COMPETITION_DEFAULTABLE_KEYS | OPTIONAL_KEYS
 

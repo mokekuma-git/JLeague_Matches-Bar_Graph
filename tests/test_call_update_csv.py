@@ -229,7 +229,7 @@ class TestCompetitionCompletion(unittest.TestCase):
         for name, final, count in [('EmperorsCup', '決勝戦', 2), ('JLeagueCup', '決勝', 3),
                                    ('PrincePremierE', '第22節', 2),
                                    ('PrincePremierW', '第22節', 2),
-                                   ('PrinceKanto', '第18節', 2)]:
+                                   ('PrinceKanto', '第18節', 2), ('U21_PO', '決勝', 2)]:
             path = directory / f'{name}.csv'
             rows = [{
                 'match_date': '2026/01/01', 'start_time': '14:00',
@@ -260,6 +260,8 @@ class TestCompetitionCompletion(unittest.TestCase):
         self.assertNotIn('read_jfamatch.py EmperorsCup', readers)
         self.assertNotIn('--frame 11', readers)
         self.assertNotIn('--competition JLeagueCup', readers)
+        self.assertNotIn('--frame 40', readers)
+        self.assertNotIn('--competition U21', readers)
         for reader in ('read_jleague_matches.py -f', 'read_we_league.py', '--frame 50',
                        '--competition JYouthCup'):
             self.assertIn(reader, readers)
