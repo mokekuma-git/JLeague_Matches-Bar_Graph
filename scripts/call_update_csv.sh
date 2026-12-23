@@ -91,7 +91,7 @@ run_reader() {
   fi
 }
 
-# Finished cups leave scheduled updates automatically. A manual full refresh
+# Finished competitions leave scheduled updates automatically. A manual full refresh
 # still visits them so that corrected official results can be picked up.
 should_update_competition() {
   local competition="$1"
@@ -125,7 +125,15 @@ should_update_competition() {
 
 # 1日の最初の実行 ⇒ 全CSVのアップデートを実行 (Skip は上で終了済み)
 run_reader uv run python src/read_jleague_matches.py -f
-run_reader uv run python src/read_jfamatch.py PrincePremierE PrincePremierW PrinceKanto
+PRINCE=()
+for COMPETITION in PrincePremierE PrincePremierW PrinceKanto; do
+  if should_update_competition "$COMPETITION"; then
+    PRINCE+=("$COMPETITION")
+  fi
+done
+if [ ${#PRINCE[@]} -gt 0 ]; then
+  run_reader uv run python src/read_jfamatch.py "${PRINCE[@]}"
+fi
 run_reader uv run python src/read_we_league.py
 if should_update_competition EmperorsCup; then
   run_reader uv run python src/read_jfamatch.py EmperorsCup

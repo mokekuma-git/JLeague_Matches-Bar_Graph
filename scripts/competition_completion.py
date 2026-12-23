@@ -35,6 +35,7 @@ class CompletionPolicy:
     csv_path: Path
     expected_matches: int
     final_rounds: tuple[str, ...]
+    draws_allowed: bool = False
 
 
 @dataclass(frozen=True)
@@ -59,8 +60,9 @@ def load_policy(competition: str, config_path: Path | str = DEFAULT_CONFIG) -> C
     if not isinstance(raw, dict):
         raise ConfigurationError(f'no completion policy for {competition}')
     required = {'csv_path', 'expected_matches', 'final_rounds'}
-    if set(raw) != required:
-        raise ConfigurationError(f'{competition}: policy keys must be {sorted(required)}')
+    if not required <= set(raw) <= required | {'draws_allowed'}:
+        raise ConfigurationError(f'{competition}: policy keys must be {sorted(required)}, '
+                                 'plus an optional draws_allowed')
     if not isinstance(raw['csv_path'], str) or not raw['csv_path'].strip():
         raise ConfigurationError(f'{competition}: csv_path must be a nonempty string')
     count = raw['expected_matches']
@@ -73,8 +75,11 @@ def load_policy(competition: str, config_path: Path | str = DEFAULT_CONFIG) -> C
     normalized = tuple(_text(label) for label in rounds)
     if len(set(normalized)) != len(normalized):
         raise ConfigurationError(f'{competition}: final_rounds must be unique')
+    draws_allowed = raw.get('draws_allowed', False)
+    if type(draws_allowed) is not bool:
+        raise ConfigurationError(f'{competition}: draws_allowed must be true or false')
     path = Path(raw['csv_path'])
-    return CompletionPolicy((REPO_ROOT / path).resolve(), count, normalized)
+    return CompletionPolicy((REPO_ROOT / path).resolve(), count, normalized, draws_allowed)
 
 
 def _resolved_team(team: str) -> bool:
@@ -135,7 +140,7 @@ def evaluate_rows(rows: list[dict[str, str]], policy: CompletionPolicy,
             hp, ap = _score(home_pk), _score(away_pk)
             if hp is None or ap is None or hp == ap:
                 return CompletionResult(False, f'row {index}: PK scores missing or invalid')
-        elif home_goal == away_goal and not leg:
+        elif home_goal == away_goal and not leg and not policy.draws_allowed:
             return CompletionResult(False, f'row {index}: single-match draw has no PK decision')
         try:
             kickoff = datetime.strptime(

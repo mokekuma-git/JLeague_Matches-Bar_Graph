@@ -192,7 +192,26 @@ def test_config_paths_and_exact_final_labels(tmp_path):
     assert load_policy('JLeagueCup').expected_matches == 65
 
 
+@pytest.mark.parametrize('draws_allowed', [True, False])
+def test_a_drawn_league_match_is_final_only_where_draws_are_allowed(tmp_path, draws_allowed):
+    rows = fixture_rows(1)
+    rows[0].update(home_goal='1', away_goal='1')
+    write_csv(tmp_path / 'league.csv', rows)
+    path = write_config(tmp_path, tmp_path / 'league.csv', draws_allowed=draws_allowed)
+    result = check_completion('TestCup', path, datetime.fromisoformat('2027-06-01T00:00:00+09:00'))
+    assert result.completed is draws_allowed, result.reason
+
+
+@pytest.mark.parametrize('competition', ['PrincePremierE', 'PrincePremierW', 'PrinceKanto'])
+def test_the_prince_leagues_retire_only_after_their_last_round(competition):
+    before = check_completion(competition, now=datetime.fromisoformat('2026-11-30T12:00:00+09:00'))
+    after = check_completion(competition, now=datetime.fromisoformat('2026-12-14T12:00:00+09:00'))
+    assert not before.completed, before.reason
+    assert after.completed, after.reason
+
+
 @pytest.mark.parametrize('overrides', [
+    {'draws_allowed': 'yes'}, {'draws_allowed': 1},
     {'expected_matches': 0}, {'expected_matches': True}, {'expected_matches': 1.5},
     {'csv_path': ''}, {'final_rounds': []}, {'final_rounds': '決勝'},
     {'final_rounds': ['決勝', ' 決勝 ']}, {'unexpected': 1},
