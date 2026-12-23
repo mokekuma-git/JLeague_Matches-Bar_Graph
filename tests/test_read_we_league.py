@@ -51,8 +51,8 @@ class TestOtherCompetitionsAreLeftOut(_WithWeConfig):
     """The site lists every fixture of its clubs on one schedule (#328).
 
     An AFC Women's Champions League match carries no "カップ", so it used to be
-    read as a league match -- the knockout round words even gave it one of the
-    97-99 section numbers -- and three foreign clubs showed up in the table.
+    read as a league match -- the knockout round words even gave it a knockout
+    section number -- and three foreign clubs showed up in the table.
     """
 
     def _read(self, *matches: str):
@@ -90,6 +90,64 @@ class TestOtherCompetitionsAreLeftOut(_WithWeConfig):
         matches, _ = self._read(_match('２０２６／２７ＷＥリーグ 第１２節', '浦和', 'Ⅰ神戸'))
 
         self.assertEqual(matches[0][1]['section_no'], 12)
+
+
+class TestKnockoutSections(_WithWeConfig):
+    """Knockout rounds are numbered by depth from the final (#375)."""
+
+    def _write(self, *records):
+        """Run main() on cup matches and return the frames written, by file."""
+        written = {}
+        cup = [{'status': '試合終了', **record} for record in records]
+        with mock.patch.object(rw.os, 'chdir'), \
+                mock.patch.object(rw, 'make_args',
+                                  return_value=mock.Mock(season='25-26', debug=False)), \
+                mock.patch.object(rw, 'read_season',
+                                  return_value=([{'section_no': 1}], cup)), \
+                mock.patch.object(rw.mu, 'update_if_diff',
+                                  side_effect=lambda df, name: written.update({name: df})):
+            rw.main()
+        return {name.rsplit('-', 1)[1]: df for name, df in written.items()}
+
+    @staticmethod
+    def _cup(date, section, index, home, away):
+        return {'match_date': date, 'section_no': section, 'match_index_in_section': index,
+                'home_team': home, 'away_team': away}
+
+    def test_rounds_count_down_to_the_final(self):
+        for label, section in (('準々決勝', -3), ('準決勝', -2), ('決勝', -1)):
+            with self.subTest(label=label):
+                with mock.patch.object(rw, '_get', return_value=_day(_match(
+                        f'２０２６／２７ＷＥリーグクラシエカップ {label}', '未定', '未定', 'VS'))):
+                    matches, _ = rw._read_day(2026, 2027, 4, 17)
+                self.assertEqual(matches[0][1]['section_no'], section)
+                self.assertEqual(matches[0][1]['round'], label)
+
+    def test_group_and_knockout_go_to_their_own_csv(self):
+        written = self._write(self._cup('2026/03/28', 6, 1, '浦和', '広島'),
+                              self._cup('2026/04/29', -1, 1, '大宮', '東京NB'))
+
+        self.assertEqual(list(written['WE_Cup.csv']['section_no']), [6])
+        self.assertEqual(list(written['WE_Cup_KO.csv']['section_no']), [-1])
+        self.assertNotIn('leg', written['WE_Cup_KO.csv'])
+
+    def test_a_home_and_away_tie_shares_its_index(self):
+        """The 2025/26 semi-finals, second legs played in the other order."""
+        ko = self._write(self._cup('2026/04/12', -2, 1, 'Ｃ大阪', '大宮'),
+                         self._cup('2026/04/12', -2, 2, '広島', '東京NB'),
+                         self._cup('2026/04/18', -2, 3, '東京NB', '広島'),
+                         self._cup('2026/04/19', -2, 4, '大宮', 'Ｃ大阪'),
+                         self._cup('2026/04/29', -1, 1, '大宮', '東京NB'))['WE_Cup_KO.csv']
+
+        self.assertEqual(list(ko['match_index_in_section']), [1, 2, 2, 1, 1])
+        self.assertEqual(list(ko['leg']), ['1', '1', '2', '2', ''])
+
+    def test_undecided_slots_are_not_a_tie(self):
+        ko = self._write(self._cup('2027/04/17', -3, 1, '未定', '未定'),
+                         self._cup('2027/04/17', -3, 2, '未定', '未定'))['WE_Cup_KO.csv']
+
+        self.assertEqual(list(ko['match_index_in_section']), [1, 2])
+        self.assertNotIn('leg', ko)
 
 
 class TestSeasonSummary(_WithWeConfig):

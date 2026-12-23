@@ -29,7 +29,12 @@ import bs4
 import pandas as pd
 import requests
 
-from match_utils import mu, get_season_from_date, CSV_COLUMN_SCHEMA
+from match_utils import (
+    CSV_COLUMN_SCHEMA,
+    _recalculate_match_index_in_section,
+    get_season_from_date,
+    mu,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -44,7 +49,9 @@ _CUP_KEYWORD = 'カップ'
 # Section/round parsing
 _SECTION_RE = re.compile(r'第(\d+)節')
 _GROUP_RE = re.compile(r'グループ([A-Z])')
-_ROUND_SECTION: dict[str, int] = {'準々決勝': 97, '準決勝': 98, '決勝': 99}
+# Knockout rounds take a negative section_no, the depth from the final (see
+# docs/dev/csv_format.md).  '決勝' has to come last: the other two contain it.
+_ROUND_SECTION: dict[str, int] = {'準々決勝': -3, '準決勝': -2, '決勝': -1}
 _SECTION_ROUND: dict[int, str] = {v: k for k, v in _ROUND_SECTION.items()}
 
 # Date extraction from match URL e.g. /matches/2026022820/
@@ -90,7 +97,7 @@ def _parse_section(p_text: str) -> tuple[int | None, str | None, bool]:
       "2025/26 WEリーグ クラシエカップ グループステージ グループB 第3節"
         -> (3, "B", True)
       "2025/26 WEリーグ クラシエカップ 準決勝"
-        -> (98, None, True)
+        -> (-2, None, True)
     """
     is_cup = _CUP_KEYWORD in p_text
 
@@ -295,9 +302,41 @@ def read_season(season_str: str) -> tuple[list[dict], list[dict]]:
     return we_matches, cup_matches
 
 
+def _number_legs(ko_matches: pd.DataFrame) -> pd.DataFrame:
+    """Mark home-and-away ties with `leg` and let both legs share one index.
+
+    The site does not name the legs; the 2025/26 semi-finals just list the same
+    two clubs twice with home and away swapped.  Rows without a decided team
+    ("未定" on both sides) are not a tie, however often they repeat.
+
+    Args:
+        ko_matches (pd.DataFrame): Knockout matches of one cup, in date order.
+
+    Returns:
+        pd.DataFrame: The matches, with a `leg` column only if there is a tie.
+    """
+    result = ko_matches.copy()
+    fixtures = list(zip(result['section_no'], result['home_team'], result['away_team']))
+    legs: list[str] = []
+    for position, (section, home, away) in enumerate(fixtures):
+        reverse = (section, away, home)
+        if home == away or reverse not in fixtures:
+            legs.append('')
+        else:
+            legs.append('1' if fixtures.index(reverse) > position else '2')
+    if any(legs):
+        result['leg'] = legs
+        result = _recalculate_match_index_in_section(result)
+    return result
+
+
 def _to_df(matches: list[dict]) -> pd.DataFrame:
     """Build a DataFrame from match dicts, ordered by CSV_COLUMN_SCHEMA."""
-    df = pd.DataFrame(matches)
+    return _in_schema_order(pd.DataFrame(matches))
+
+
+def _in_schema_order(df: pd.DataFrame) -> pd.DataFrame:
+    """Order the columns by CSV_COLUMN_SCHEMA, any others last."""
     ordered = [c for c in CSV_COLUMN_SCHEMA if c in df.columns]
     extras = [c for c in df.columns if c not in CSV_COLUMN_SCHEMA]
     return df[ordered + extras]
@@ -349,15 +388,15 @@ def main() -> int:
 
     if _cup:
         _cup_df = _to_df(_cup)
-        _cup_gs_df = _cup_df[_cup_df['section_no'] < 97].reset_index(drop=True)
-        _cup_ko_df = _cup_df[_cup_df['section_no'] >= 97].reset_index(drop=True)
+        _cup_gs_df = _cup_df[_cup_df['section_no'] > 0].reset_index(drop=True)
+        _cup_ko_df = _cup_df[_cup_df['section_no'] < 0].reset_index(drop=True)
 
         _cup_csv = mu.config.get_format_str('paths.cup_csv_format', season=_season)
         mu.update_if_diff(_cup_gs_df, _cup_csv)
 
         if not _cup_ko_df.empty:
             _cup_ko_csv = mu.config.get_format_str('paths.cup_ko_csv_format', season=_season)
-            mu.update_if_diff(_cup_ko_df, _cup_ko_csv)
+            mu.update_if_diff(_in_schema_order(_number_legs(_cup_ko_df)), _cup_ko_csv)
     return 0
 
 
