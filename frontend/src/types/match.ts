@@ -13,7 +13,8 @@ export interface RawMatchRow {
   status: string;
   broadcast?: string;       // TV / streaming info (column may be absent)
   attendance?: string;      // Attendance count (column may be absent)
-  group?: string;           // Only in group-stage CSVs (column may be absent)
+  group?: string;           // Home team's group; only in group-stage CSVs (column may be absent)
+  away_group?: string;      // Away team's group in an interleague match (column may be absent)
   home_pk_score?: string;   // Only in matches with PK shootout (column may be absent)
   away_pk_score?: string;
   home_score_ex?: string;   // Extra-time score (column may be absent; Tier 4 preparation)

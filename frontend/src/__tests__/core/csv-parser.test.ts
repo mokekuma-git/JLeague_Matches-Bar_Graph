@@ -26,6 +26,20 @@ const BASE_FIELDS = [
 ];
 
 describe('parseCsvResults', () => {
+  describe('interleague matches', () => {
+    test('enters each side in its own group and leaves the opponent out of the other', () => {
+      const rows = [
+        makeRow({ group: 'EAST', away_group: 'WEST' }),
+        makeRow({ away_team: 'TeamC', group: 'EAST', away_group: '' }),
+      ];
+      const result = parseCsvResults(rows, [...BASE_FIELDS, 'group', 'away_group'], []);
+      expect(Object.keys(result.EAST)).toEqual(['TeamA', 'TeamC']);
+      expect(Object.keys(result.WEST)).toEqual(['TeamB']);
+      expect(result.EAST.TeamA.df.map(match => match.opponent)).toEqual(['TeamB', 'TeamC']);
+      expect(result.WEST.TeamB.df).toMatchObject([{ opponent: 'TeamA', is_home: false, point: 0 }]);
+    });
+  });
+
   describe('team renaming', () => {
     test('merges aliases and canonical names across matches and pre-populated teams', () => {
       const rows = [

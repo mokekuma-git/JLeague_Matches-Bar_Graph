@@ -102,7 +102,8 @@ CSV_COLUMN_SCHEMA: dict[str, str] = {
     'status': 'str',
     'broadcast': 'str',               # TV / streaming info (column may be absent)
     'attendance': 'nullable_int',     # Attendance count (column may be absent)
-    'group': 'str',
+    'group': 'str',                   # Home team's group (column may be absent)
+    'away_group': 'str',              # Away team's group if another one (column may be absent)
     'home_pk_score': 'nullable_int',  # PK shootout (column may be absent)
     'away_pk_score': 'nullable_int',  # PK shootout (column may be absent)
     'home_score_ex': 'nullable_int',  # Extra-time score (column may be absent)

@@ -12,7 +12,8 @@
 - `match_index_in_section`: `section_no` 内の 1-indexed 通番。H&A では同一カードが同じ番号を共有し、`leg` で第1戦/第2戦を区別
 - `status`: "試合終了" (完了) / "ＶＳ" (未実施)
 - `home_goal`/`away_goal`: 空 = 未実施
-- `group`: グループ名 (グループ分けがある場合のみ)
+- `group`: グループ名 (グループ分けがある場合のみ)。交流戦ではホームチームのグループ
+- `away_group`: アウェイチームのグループ (省略可能。`group` と異なる交流戦だけに記入)。1試合を1行のまま、勝点などをそれぞれのチームのグループへ計上する
 - `home_pk_score`/`away_pk_score`: PK得点 (省略可能。JFA JSONの命名由来)
 - `home_score_ex`/`away_score_ex`: 延長戦得点 (省略可能)
 - `round`: トーナメントのラウンド名 (省略可能。Tournament View のブラケット構築・ラベル・絞り込みに使用)
