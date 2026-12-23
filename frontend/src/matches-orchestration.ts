@@ -56,6 +56,11 @@ const groupedCompetitions: {
     stages: { Olympic_GS: 'stage.group' },
   },
   {
+    key: 'U21',
+    label: 'competition.u21League',
+    stages: { U21_League: 'stage.league' },
+  },
+  {
     key: 'JYouthCup',
     label: 'competition.youthCup',
     stages: {

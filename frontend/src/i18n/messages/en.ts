@@ -26,6 +26,7 @@ export const en: Record<MessageKey, string> = {
 
   'competition.worldCup': 'FIFA World Cup',
   'competition.olympics': 'Olympics',
+  'competition.u21League': 'U-21 J.League',
   'competition.youthCup': 'J Youth Cup',
   'competition.weCup': 'WE League Cup',
   'competition.acl': 'AFC Champions League',
