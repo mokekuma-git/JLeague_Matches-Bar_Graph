@@ -126,6 +126,10 @@ def make_each_csv(filename: str, comp_index: int) -> dict[str, pd.DataFrame]:
                 lambda x: str(int(float(x))) if x != '' else ''
             )
         columns_list.extend(['home_score_ex', 'away_score_ex'])
+    if 'match_card_id' in matches.columns:
+        # Same numbers as scripts/add_match_number.py writes for later seasons.
+        matches['match_number'] = pd.to_numeric(matches['match_card_id']).astype('Int64')
+        columns_list.append('match_number')
     matches['attendance'] = matches['attendance'].astype('int')
 
     for (_season, _name) in season_dict.items():

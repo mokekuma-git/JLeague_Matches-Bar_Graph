@@ -15,6 +15,13 @@ league_name:
   - - "Ｊ２"
   - - "Ｊ３"
 
+# competition_frame_ids holding each league: the ordinary league, then the 2026
+# transitional one (J2 and J3 shared a frame).
+league_frames:
+  J1: [1, 35]
+  J2: [2, 36]
+  J3: [3]
+
 season_suffix:
   - "A"
   - "B"
@@ -57,6 +64,16 @@ match_data:
   # SFMS01 search codes can differ from the season represented by the file.
   # Unlisted frame/year pairs use the search year as their season name.
   frame_seasons:
+    "1":
+      "2026": "26_27"
+    "2":
+      "2026": "26_27"
+    "3":
+      "2026": "26_27"
+    "35":
+      "20261": "2026"
+    "36":
+      "20261": "2026"
     "50":
       "1026": "2026"
       "2026": "26_27"
