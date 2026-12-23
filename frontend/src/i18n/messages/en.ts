@@ -40,6 +40,7 @@ export const en: Record<MessageKey, string> = {
   'stage.group': 'Group stage',
   'stage.league': 'League stage',
   'stage.knockout': 'Knockout stage',
+  'stage.playoff': 'Playoff round',
   'stage.asianQualifiers': 'Final round of Asian qualifying',
   'stage.first': '1st stage',
   'stage.second': '2nd stage',
