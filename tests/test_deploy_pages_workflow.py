@@ -77,7 +77,7 @@ def _run(tmp_path, attempts, *, fail_step=None, cancel_after=None, sleep_exit=0)
         state = {'outcome': 'skipped', 'outputs': {}}
         if _expression(condition, steps, failed, cancelled):
             state['outcome'] = 'success'
-            if step.get('uses') == 'actions/deploy-pages@v4':
+            if step.get('uses', '').startswith('actions/deploy-pages@'):
                 deployment_reached = True
                 assert len(called) < len(attempts), 'An unexpected extra deployment was started'
                 outcome, url = attempts[len(called)]
