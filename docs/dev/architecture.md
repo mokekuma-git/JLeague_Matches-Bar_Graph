@@ -49,6 +49,7 @@ JLeague_Matches-Bar_Graph/
 ├── scripts/                         #   CI/CDスクリプト, 運用ユーティリティ
 │   ├── check_type_sync.py          #   Python ↔ TS 型同期チェック (CI)
 │   ├── check_point_system_csv.py   #   PointSystem ↔ CSV 整合検証 (CI)
+│   ├── check_teams_csv.py          #   season_map ↔ CSV チーム名の照合 (CI, 日次更新)
 │   ├── fetch_match_detail.py       #   旧試合詳細ページ取得 (1回限り)
 │   ├── enrich_match_detail.py      #   試合詳細→延長スコア反映 (1回限り)
 │   ├── parse_match_detail.py       #   試合詳細 HTML パーサー

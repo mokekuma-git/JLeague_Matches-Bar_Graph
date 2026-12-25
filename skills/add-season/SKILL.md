@@ -65,6 +65,7 @@ entry should not ship with silently-missing colors.
 
 ```bash
 uv run python scripts/check_point_system_csv.py
+uv run python scripts/check_teams_csv.py
 uv run pytest
 ```
 

@@ -58,6 +58,16 @@ Season entry object の count / team 系フィールドは、次の規則で解�
 | `relegation_count` | 降格ライン数 | League view では Competition または Season のどちらかに必須 |
 | `teams` | チーム一覧 | League view 用。Tournament season では書かない (派生値。書くと警告) |
 
+`teams` は、CSV に試合が載る前の表示と、成績が並んだときの初期の並び順を決める。順位表には `teams` と CSV のチームの両方が並ぶので、表記は CSV と完全に一致させる。違っていると、試合のないチームが1行増え、本来のチームは並び順を失う。
+
+`scripts/check_teams_csv.py` は、画面と同じ数え方 (表示するグループだけ、交流戦のアウェイ側は `away_group`) で表ごとのチームを集め、次をエラーにする。
+
+- 表に並ぶチーム数が `group_team_count` (なければ `team_count`) を超える
+- `teams` があるのに、CSV のチームが `teams` にない
+- 1つのチームが複数のグループに出る (`away_group` のない交流戦など)
+
+設定より少ない場合は、日程の一部公表・出場資格の喪失・シードがあり得るのでエラーにしない。公式サイトがシーズン途中で表記を変えることもあるため、CI に加えて日次更新の最後にも実行する。`group_team_count` がなく `team_count` が大会全体の数を表す大会 (W杯のグループステージなど) では、1つ目の規則は全体数までしか調べない。
+
 `src/match_utils.py` の `SeasonEntry` が Python 側の入力検証を担当し、次の不変条件を持つ。
 
 - count 系 3 項目は Season にあればそれを優先し、なければ Competition 既定値を使う
@@ -231,6 +241,7 @@ Candidate C を採用)。1 ブロック season でも `bracket_blocks` で書き
 6. 型同期チェックを実行する
    - `uv run python scripts/check_type_sync.py`
    - `uv run python scripts/check_point_system_csv.py`
+   - `uv run python scripts/check_teams_csv.py`
 7. フロントエンド検証を実行する
    - `cd frontend && npm run typecheck`
    - `cd frontend && npx vitest run`

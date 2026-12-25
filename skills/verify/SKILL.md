@@ -54,10 +54,11 @@ Covers the Python ↔ TypeScript sync for `CSV_COLUMN_SCHEMA`/`RawMatchRow`,
 
 ```bash
 uv run python scripts/check_point_system_csv.py
+uv run python scripts/check_teams_csv.py
 ```
 
 Validates that `point_system` values declared in `season_map.yaml` are consistent with
-the CSV data they govern.
+the CSV data they govern, and that both name the same clubs.
 
 ### Rendering / View logic changed
 
