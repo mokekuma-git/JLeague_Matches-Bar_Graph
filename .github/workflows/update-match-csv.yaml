@@ -135,3 +135,11 @@ jobs:
       with:
         path: .daily-update-done
         key: daily-update-${{ steps.today.outputs.day }}
+
+    # An official site may change how it writes a club mid-season, which leaves
+    # the old name in season_map as a club without a match (#387).  These commits
+    # start no CI, so look here -- last, once a day, with the data already pushed
+    # and recorded, so that a mismatch shows red without holding anything back.
+    - name: Check club names against season_map
+      if: ${{ !cancelled() && steps.update_csv.outputs.trigger == 'Daily' }}
+      run: uv run python scripts/check_teams_csv.py
