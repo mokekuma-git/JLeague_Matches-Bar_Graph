@@ -174,6 +174,16 @@ class TestFollowUpSteps(unittest.TestCase):
         self.assertIn('!cancelled()', condition)
         self.assertIn("steps.update_csv.outputs.committed == 'true'", condition)
 
+    def test_a_club_name_mismatch_holds_nothing_back(self):
+        """It is looked for once a day, after the data is pushed, deployed and
+        recorded, and also when a reader failed (#387)."""
+        workflow = yaml.safe_load(_WORKFLOW.read_text(encoding='utf-8'))
+        last = workflow['jobs']['update-csv']['steps'][-1]
+
+        self.assertEqual(last['run'], 'uv run python scripts/check_teams_csv.py')
+        self.assertIn('!cancelled()', last['if'])
+        self.assertIn("steps.update_csv.outputs.trigger == 'Daily'", last['if'])
+
     def test_a_failed_day_is_not_recorded_as_done(self):
         """The record carries no status function, so it keeps the implicit
         success() and a failed full update is tried again by the next slot."""

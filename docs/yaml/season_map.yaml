@@ -596,12 +596,12 @@ jleague:
           team_count: 18
           promotion_count: 2
           relegation_count: 0
-          teams: [熊本, 讃岐, 鳥取, 沼津, 群馬, Ｇ大23, Ｃ大23, 秋田, 相模原, 長野, 富山, 福島, 盛岡, Ｆ東23, YS横浜, 藤枝, 北九州, 八戸]
+          teams: [熊本, 讃岐, 鳥取, 沼津, 群馬, Ｇ大23, Ｃ大23, 秋田, 相模原, 長野, 富山, 福島, 岩手, Ｆ東23, YS横浜, 藤枝, 北九州, 八戸]
         '2020':
           team_count: 18
           promotion_count: 2
           relegation_count: 0
-          teams: [鹿児島, 岐阜, 藤枝, 富山, 熊本, Ｃ大23, 鳥取, 秋田, 長野, 八戸, 福島, 沼津, YS横浜, 讃岐, 相模原, Ｆ東23, Ｇ大23, 岩手, 今治]
+          teams: [鹿児島, 岐阜, 藤枝, 富山, 熊本, Ｃ大23, 鳥取, 秋田, 長野, 八戸, 福島, 沼津, YS横浜, 讃岐, 相模原, Ｇ大23, 岩手, 今治]
         '2021':
           team_count: 15
           promotion_count: 2
@@ -1570,7 +1570,7 @@ acl:
           promotion_count: 1
           relegation_count: 0
           teams: []
-          group_team_count: 3
+          group_team_count: {J: 3}
           cross_group_standing:
             position: 2
             exclude_from_rank: 4
@@ -1757,7 +1757,7 @@ we:
           team_count: 12
           promotion_count: 0
           relegation_count: 0
-          teams: [Ⅰ神戸, 浦和, 東京NB, 広島, マイ仙台, 新潟Ｌ, 大宮, Ｎ相模原, 千葉Ｌ, Ｃ大阪, EL埼玉, AC長野]
+          teams: [Ｉ神戸, 浦和, 東京NB, 広島, マイ仙台, 新潟Ｌ, 大宮, Ｎ相模原, 千葉Ｌ, Ｃ大阪, EL埼玉, AC長野]
     WE_Cup:
       league_display: クラシエカップ
       promotion_label: 決勝T

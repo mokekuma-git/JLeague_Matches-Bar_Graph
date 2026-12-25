@@ -12,6 +12,8 @@ on:
       - 'scripts/check_type_sync.py'
       - 'docs/yaml/season_map.yaml'
       - 'scripts/check_point_system_csv.py'
+      - 'scripts/check_teams_csv.py'
+      - 'docs/csv/**'
   push:
     branches:
       - main
@@ -21,6 +23,8 @@ on:
       - 'scripts/check_type_sync.py'
       - 'docs/yaml/season_map.yaml'
       - 'scripts/check_point_system_csv.py'
+      - 'scripts/check_teams_csv.py'
+      - 'docs/csv/**'
 
 jobs:
   check:
@@ -42,3 +46,6 @@ jobs:
 
       - name: Check point_system × CSV consistency
         run: uv run python scripts/check_point_system_csv.py
+
+      - name: Check season_map × CSV club names
+        run: uv run python scripts/check_teams_csv.py
